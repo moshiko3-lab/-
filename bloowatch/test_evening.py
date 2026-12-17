@@ -522,6 +522,7 @@ def _evening_sends():
     import evening as E
 
     calls = []
+    full = []           # the whole command line, where the flags matter
 
     class Fake:
         """evening._run, with every child process replaced by an answer."""
@@ -534,6 +535,7 @@ def _evening_sends():
             self.real = E._run
             def run(*cmd, **kw):
                 calls.append(cmd[0])
+                full.append(list(cmd))
                 ok = self.answers.get(cmd[0], True)
                 if cmd[0] == "shot.py" and ok:
                     # shot.py's real side effect is the file it leaves behind.
@@ -593,6 +595,27 @@ def _evening_sends():
         code = E.rota(Args())
     check("a day with no lessons is not sent to the staff group",
           code == 1 and "send.py" not in calls, "%s %r" % (code, calls))
+
+    # --- no board at all is still a rota --------------------------------
+    # On 16/12/2026 the 19:00 container came up without `playwright`, the
+    # drawing then fell over on a broken Pillow, and the group got nothing:
+    # the crew file is written by shot.py, so with no photograph and no
+    # drawing there was no crew file, and rota.py was asked for one anyway
+    # and died on FileNotFoundError. A missing picture had become a missing
+    # rota. The crew file only adds the "who is away" greetings, so its
+    # absence must cost those and nothing else.
+    del calls[:]
+    del full[:]
+    crew = os.path.join(tempfile.gettempdir(), "crew.json")
+    if os.path.exists(crew):
+        os.remove(crew)          # the real 19:00 container starts without it
+    with Fake({"shot.py": False, "board.py": False}):
+        code = E.rota(Args())
+    check("a rota with neither photograph nor drawing still goes out",
+          code == 0 and "send.py" in calls, "%s %r" % (code, calls))
+    asked = [c for c in full if c[0] == "rota.py" and "--crew" in c]
+    check("and rota.py is not asked for a crew file that was never written",
+          not asked, repr(asked))
 
     # --- the board is the attachment; the rota is the message -----------
     # A night the picture will not upload is a worse evening, not a broken

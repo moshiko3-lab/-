@@ -503,7 +503,21 @@ def rota(args):
     if not kind:
         print("error: no board could be produced: %s" % tail, file=sys.stderr)
 
-    ok, text, tail = _run("rota.py", "--group", "--crew", crew)
+    # `--crew` only when the board step actually wrote it. The crew file is a
+    # by-product of photographing the planner, so an evening where neither the
+    # photograph nor the drawing worked leaves no crew file -- and asking
+    # rota.py for one that is not there turns a missing picture into a missing
+    # rota. That is what happened on 16/12/2026: `playwright` was absent, the
+    # drawing fell over on a broken Pillow, and `rota.py` then died on
+    # `FileNotFoundError: /tmp/crew.json` with `rota=not-built sent=nothing`.
+    # The group got nothing at 19:00 for want of a file that only decorates
+    # the message. `--crew` is optional to rota.py; losing it costs the "who
+    # is away" greetings, not the rota, and `board_png` already guards it the
+    # same way.
+    cmd = ["rota.py", "--group"]
+    if os.path.exists(crew):
+        cmd += ["--crew", crew]
+    ok, text, tail = _run(*cmd)
     if not ok:
         print("error: the rota could not be built: %s" % tail, file=sys.stderr)
         _r("19:00 rota", "RESULT rota=not-built sent=nothing snapshot=no")
