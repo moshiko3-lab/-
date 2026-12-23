@@ -125,7 +125,11 @@ def lessons_for(session, base, date, sid=SCHOOL):
                     "names": student_names(x.get("attendants")),
                     "capacity": x.get("max_attendants") or 0,
                     "staff": crew})
-    out.sort(key=lambda r: (r["time"], r["title"]))
+    # (time, title, id): the id is what makes two lessons at the same hour come
+    # out in the same order every day, and the same order whichever source the
+    # rota was built from. Without it the order follows whatever the planner
+    # happened to return, which differs between Bloowatch and the manager.
+    out.sort(key=lambda r: (r["time"], r["title"], r["id"] or 0))
     return out
 
 
@@ -682,6 +686,13 @@ def _write_plan(path, write, names):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--date", help="YYYY-MM-DD, default tomorrow in Panama")
+    ap.add_argument("--source", choices=("bloowatch", "manager"),
+                    default=os.environ.get("ROTA_SOURCE", "bloowatch"),
+                    help="where the day is read from. Still bloowatch by "
+                         "default: the two are compared every evening by "
+                         "rota_parity.py, and the rota moves when the staff "
+                         "group would not be able to tell, not before. "
+                         "ROTA_SOURCE sets it for a whole routine.")
     ap.add_argument("--lang", choices=("he", "en"), default="he")
     ap.add_argument("--who", default="", help="only this person's message")
     ap.add_argument("--group", action="store_true",
@@ -714,9 +725,15 @@ def main():
     date = a.date or (dt.datetime.now(PANAMA).date().isoformat() if a.remind
                       else tomorrow())
     try:
-        s, base = login()
-        lessons = lessons_for(s, base, date)
-    except BloowatchError as e:
+        if a.source == "manager":
+            import manager
+            lessons = manager.lessons_for(date)
+        else:
+            s, base = login()
+            lessons = lessons_for(s, base, date)
+    except Exception as e:
+        # BloowatchError or manager.ManagerError: either way the day could not
+        # be read, and a rota is never guessed at.
         print("error: " + str(e), file=sys.stderr)
         return 1
 

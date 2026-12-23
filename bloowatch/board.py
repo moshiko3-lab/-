@@ -165,7 +165,7 @@ def in_crew_order(lessons, crew):
     return out
 
 
-def spec(date, lessons, lang="he", crew=None):
+def spec(date, lessons, lang="he", crew=None, source="bloowatch"):
     """Everything the picture needs, and nothing that is only in the picture.
 
     Kept as plain data so the drawing can happen somewhere else -- the only
@@ -239,10 +239,13 @@ def spec(date, lessons, lang="he", crew=None):
     crew = sum(1 for r in out_rows if r.get("bars"))
     if lang == "en":
         stat = "%d booking%s · %d on" % (n, "" if n == 1 else "s", crew)
-        foot = "Built from Bloowatch"
+        foot = ("Built from Shokogi Manager" if source == "manager"
+                else "Built from Bloowatch")
     else:
         stat = "%d שיבוצים · %d מדריכים" % (n, crew)
-        foot = "נבנה מהבלו"
+        # the footer says where the day came from, and must follow --source:
+        # a picture that names the wrong system is worse than one that names none
+        foot = "נבנה מהמנג'ר" if source == "manager" else "נבנה מהבלו"
 
     return {"date": date, "lang": lang, "title": title,
             "sub": "SHOKOGI · PLAYA VENAO",
@@ -255,6 +258,9 @@ def spec(date, lessons, lang="he", crew=None):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--date", help="YYYY-MM-DD, default tomorrow in Panama")
+    ap.add_argument("--source", choices=("bloowatch", "manager"),
+                    default=os.environ.get("ROTA_SOURCE", "bloowatch"),
+                    help="where the day is read from; see rota.py --source")
     ap.add_argument("--lang", choices=("he", "en"), default="he")
     ap.add_argument("--out", default=os.path.join(HERE, "board.png"))
     ap.add_argument("--spec", action="store_true",
@@ -269,16 +275,20 @@ def main():
     a = ap.parse_args()
     date = a.date or tomorrow()
     try:
-        s, base = login()
-        lessons = lessons_for(s, base, date)
-    except BloowatchError as e:
+        if a.source == "manager":
+            import manager
+            lessons = manager.lessons_for(date)
+        else:
+            s, base = login()
+            lessons = lessons_for(s, base, date)
+    except Exception as e:                  # BloowatchError or ManagerError
         print("error: " + str(e), file=sys.stderr)
         return 1
     if not lessons:
         print("nothing booked for " + date)
         return 0
     crew = json.load(open(a.crew, encoding="utf-8")) if a.crew else None
-    sp = spec(date, lessons, a.lang, crew)
+    sp = spec(date, lessons, a.lang, crew, a.source)
     if a.spec:
         json.dump(sp, sys.stdout, ensure_ascii=False, separators=(",", ":"))
         print()
