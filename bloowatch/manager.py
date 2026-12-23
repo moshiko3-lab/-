@@ -8,13 +8,26 @@ everything from one list of lessons; this returns that same list, in the same
 shape, from the manager's own database. Swapping the source is then one flag,
 not a rewrite.
 
-**There is no key in this file, and there must never be one.** The environment's
-proxy adds the manager's API key to requests for this host, so the code only has
-to ask. A key written here would be a key in a public repository.
+**How it signs in, and why that matters.** It signs in as the manager's own app
+user -- the same username and password a person types into the app, held in
+MANAGER_USER and MANAGER_PASSWORD -- and reads with that account's token. The
+key below is the app's publishable key, the one its own pages ship in plain
+sight; it identifies the project and grants nothing on its own.
+
+That is a deliberate change from reading with no credential at all and letting
+the environment's proxy inject a secret key for this host. That worked, but the
+injection also reached the browser that photographs the board, where it replaced
+the app's publishable key with the secret one -- and Supabase refuses a secret
+key sent from a browser, with "Forbidden use of secret API key in browser". The
+board could not connect to the database for as long as that secret existed. One
+app account for everything, and no secret key anywhere, removes the conflict and
+leaves row-level security doing its job.
+
+Without MANAGER_USER it still falls back to an unauthenticated call, so an
+environment that has not been given the account keeps working.
 
 The shape is not a guess: it mirrors rota.py's lessons_for() field for field,
-and rota_parity.py hashes every field of every lesson on both sides. Six days
-(20-25/12/2026, 123 lessons) matched exactly, through this very call.
+and rota_parity.py hashes every field of every lesson on both sides.
 """
 import json
 import os
@@ -23,6 +36,10 @@ import urllib.error
 import urllib.request
 
 BASE = os.environ.get("MANAGER_URL", "https://hroqrvlncknkwaqsddum.supabase.co")
+# the app's own publishable key, as served in its pages: public by design
+PUBLISHABLE = os.environ.get(
+    "MANAGER_ANON_KEY", "sb_publishable_PB4V0h15iw_AE-Aepr0SmQ_q-rq5yXj")
+MAIL_DOMAIN = "shokogi-manager.vercel.app"
 TIMEOUT = 60
 
 
@@ -30,31 +47,51 @@ class ManagerError(RuntimeError):
     """The manager could not be read. Never a reason to guess a rota."""
 
 
-def lessons_for(date, base=None):
-    """The day's lessons, earliest first, exactly as rota.py's lessons_for()."""
-    url = (base or BASE).rstrip("/") + "/rest/v1/rpc/rota_lessons"
-    body = json.dumps({"d": date}).encode("utf-8")
+def _post(url, body, headers):
     req = urllib.request.Request(
-        url, data=body,
-        headers={"Content-Type": "application/json", "Accept": "application/json"})
+        url, data=json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Accept": "application/json",
+                 **headers})
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
-            rows = json.loads(r.read() or b"[]")
+            return json.loads(r.read() or b"null")
     except urllib.error.HTTPError as e:
-        # the body can carry the database's own message, which is worth seeing;
-        # it never contains the key, which the proxy adds and never returns
         detail = ""
-        try:
+        try:                       # the body carries the reason; never the key
             detail = ": " + (e.read() or b"").decode("utf-8", "replace")[:200]
         except Exception:
             pass
         raise ManagerError("manager HTTP %s%s" % (e.code, detail)) from None
     except Exception as e:
         raise ManagerError("manager unreachable (%s)" % type(e).__name__) from None
+
+
+def token(base=None):
+    """An access token for the app account, or None when none is configured."""
+    user = os.environ.get("MANAGER_USER") or os.environ.get("MANAGER_EMAIL")
+    pw = os.environ.get("MANAGER_PASSWORD") or os.environ.get("MANAGER_PASS")
+    if not (user and pw):
+        return None
+    user = user.strip().lower()
+    email = user if "@" in user else "%s@%s" % (user, MAIL_DOMAIN)
+    d = _post((base or BASE).rstrip("/") + "/auth/v1/token?grant_type=password",
+              {"email": email, "password": pw}, {"apikey": PUBLISHABLE})
+    if not isinstance(d, dict) or not d.get("access_token"):
+        raise ManagerError("the manager signed in but returned no token")
+    return d["access_token"]
+
+
+def lessons_for(date, base=None):
+    """The day's lessons, earliest first, exactly as rota.py's lessons_for()."""
+    head = {"apikey": PUBLISHABLE}
+    t = token(base)
+    if t:
+        head["Authorization"] = "Bearer " + t
+    rows = _post((base or BASE).rstrip("/") + "/rest/v1/rpc/rota_lessons",
+                 {"d": date}, head)
     if not isinstance(rows, list):
         raise ManagerError("manager returned %s, not a list of lessons"
                            % type(rows).__name__)
-    # rota.py names the field "time"; everything else already matches
     for r in rows:
         r.setdefault("names", [])
         r.setdefault("staff", [])
@@ -63,7 +100,7 @@ def lessons_for(date, base=None):
 
 def main():
     if len(sys.argv) != 2:
-        print(__doc__.strip().splitlines()[2].strip(), file=sys.stderr)
+        print("usage: manager.py YYYY-MM-DD", file=sys.stderr)
         return 2
     try:
         rows = lessons_for(sys.argv[1])
