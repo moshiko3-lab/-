@@ -92,6 +92,83 @@ def _open_grid(page, log):
 
 
 
+
+def _frame_one_day(page, date, log):
+    """Narrow the window to one day and scroll that day next to the labels.
+
+    This is how shot.py gets a clean picture out of Bloowatch -- except that
+    Bloowatch renders a panel per day, so it can simply clip one. The manager
+    lays every staff row across the whole week, so there is nothing to clip:
+    cutting the labels and the day apart and pasting them together leaves a
+    seam, and Moshe said so.
+
+    So the window itself becomes the frame. Measure the labels and one column,
+    make the viewport exactly that wide, scroll the day up against the labels,
+    and the whole page is the day. Nothing is cut and nothing is joined.
+    """
+    m = page.evaluate("""(want) => {
+        const norm = (s) => (s || '').toUpperCase().replace(/\s+/g, ' ').trim();
+        const DAY = /^(MON|TUE|WED|THU|FRI|SAT|SUN) \d{1,2} [A-Z]{3}/;
+        const heads = new Map();
+        for (const e of document.querySelectorAll('div,span,th,td,a,button,h1,h2,h3,h4,p')) {
+          const t = norm(e.innerText), mm = t.match(DAY);
+          if (!mm || t.length > mm[0].length + 80) continue;
+          const r = e.getBoundingClientRect();
+          if (!r.width || !r.height) continue;
+          const prev = heads.get(mm[0]);
+          if (!prev || r.width * r.height < prev.width * prev.height) heads.set(mm[0], r);
+        }
+        const cols = [...heads.entries()].sort((a, b) => a[1].x - b[1].x);
+        const i = cols.findIndex(([k]) => k === want);
+        if (i < 0) return {found: cols.map(([k]) => k)};
+        const mid = (r) => r.x + r.width / 2;
+        const here = mid(cols[i][1]);
+        const span = cols.length > 1
+          ? Math.abs(mid(cols[i + 1] ? cols[i + 1][1] : cols[i - 1][1]) - here) : 500;
+        const lab = [...document.querySelectorAll('div,span,td,th')]
+          .find((e) => /^MANAGERS$/i.test((e.innerText || '').trim())
+                       && e.getBoundingClientRect().width > 0);
+        const l = lab ? lab.getBoundingClientRect() : null;
+        // the element that actually scrolls sideways
+        let sc = null;
+        for (const e of document.querySelectorAll('*')) {
+          if (e.scrollWidth > e.clientWidth + 40 && e.clientWidth > 300) {
+            const r = e.getBoundingClientRect();
+            if (r.width > 300 && (!sc || r.width > sc.w)) sc = {e, w: r.width};
+          }
+        }
+        if (sc) sc.e.setAttribute('data-shotscroll', '1');
+        return {left: here - span / 2, span,
+                labelLeft: l ? l.x : 0, labelRight: l ? l.right : 0,
+                scroller: !!sc};
+      }""", _header(date))
+    if m.get("found") is not None:
+        raise RuntimeError("the grid shows %s, not %s" % (m["found"], date))
+
+    labels = max(0, m["labelRight"] - m["labelLeft"])
+    width = int(labels + m["span"] + 24)
+    log("labels %dpx + one day %dpx -> window %dpx" % (labels, m["span"], width))
+    page.set_viewport_size({"width": width, "height": 1300})
+    page.wait_for_timeout(2500)
+
+    # put the day right after the labels
+    moved = page.evaluate("""(want) => {
+        const norm = (s) => (s || '').toUpperCase().replace(/\s+/g, ' ').trim();
+        const sc = document.querySelector('[data-shotscroll]');
+        if (!sc) return false;
+        const head = [...document.querySelectorAll('div,span,th,td')]
+          .find((e) => norm(e.innerText).startsWith(want)
+                       && e.getBoundingClientRect().width > 0);
+        if (!head) return false;
+        const r = head.getBoundingClientRect(), s = sc.getBoundingClientRect();
+        sc.scrollLeft += (r.x - s.x) - 2;
+        return true;
+      }""", _header(date))
+    page.wait_for_timeout(2500)
+    log("scrolled the day next to the labels" if moved
+        else "no sideways scroller found; the window alone frames the day")
+    return True
+
 def _one_day(page, date, log):
     """Put the grid on a single day, so it fills the page and needs no cropping.
 
@@ -140,6 +217,11 @@ def _one_day(page, date, log):
     page.keyboard.press("Escape")
     page.wait_for_timeout(2500)
     return bool(done)
+
+def _header(date):
+    d = dt.date.fromisoformat(date)
+    return "%s %d %s" % (d.strftime("%a").upper(), d.day, d.strftime("%b").upper())
+
 
 def _day_box(page, date):
     """Where that one day sits in the week, plus the labels down the left."""
@@ -240,9 +322,10 @@ def main():
     ap.add_argument("--date", help="YYYY-MM-DD, default tomorrow in Panama")
     ap.add_argument("--out", default="board-manager.png")
     ap.add_argument("--full", default="", help="also save the whole page here")
-    ap.add_argument("--week", action="store_true",
-                    help="keep the seven-day grid and crop this day out of it, "
-                         "instead of opening the day on its own")
+    ap.add_argument("--narrow", action="store_true",
+                    help="try to frame one day by narrowing the window. It cuts "
+                         "the crew names off, because the labels scroll with the "
+                         "grid; kept only so the attempt is not repeated.")
     a = ap.parse_args()
     date = a.date or tomorrow()
 
@@ -263,12 +346,17 @@ def main():
             _open_grid(page, log)
             page.wait_for_timeout(2000)
             single = False
-            if not a.week:
+            if a.narrow:
+                # Narrowing the window to one column looked like the way to get
+                # what Bloowatch gives -- a whole page that is one day. It is
+                # not: the crew labels are not sticky, so scrolling the day into
+                # place scrolls the names half out of the picture, and a slice
+                # of the next day still shows. Kept behind a flag as a finding,
+                # not as the default.
                 try:
-                    single = _one_day(page, date, log)
+                    single = _frame_one_day(page, date, log)
                 except Exception as e:                         # noqa: BLE001
-                    log("the one-day view is not available (%s); falling back "
-                        "to cropping the week" % type(e).__name__)
+                    log("could not frame the day in the window (%s)" % e)
             if a.full:
                 page.screenshot(path=a.full, full_page=True)
             box = None if single else _day_box(page, date)
