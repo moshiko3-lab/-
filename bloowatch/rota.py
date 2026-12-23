@@ -344,6 +344,33 @@ def speaks(name, book=None):
     return "en" if (up in english or up.split()[0] in english) else "he"
 
 
+def crew_numbers(source=None):
+    """The crew's WhatsApp numbers, from whichever source the rota reads.
+
+    The switch lives here, not in the five routines that send messages, so the
+    numbers move with the schedule in one step instead of one script at a time.
+    ROTA_SOURCE picks the side, exactly as it does for the lessons.
+
+    While Bloowatch is still alive it stays as a fallback, and a loud one: a
+    silent fall back to Bloowatch would hide the very failure these weeks of
+    checking exist to catch, and the evening would look healthy while the
+    manager was unreadable. The warning goes to stderr, where every routine's
+    report picks it up. Once Bloowatch is closed, delete the fallback -- there
+    will be nothing to fall back to, and the error is then the right answer.
+    """
+    src = source or os.environ.get("ROTA_SOURCE", "bloowatch")
+    if src == "manager":
+        import manager
+        try:
+            return manager.crew_numbers()
+        except manager.ManagerError as e:
+            print("warning: the manager's crew numbers could not be read (%s) "
+                  "— falling back to Bloowatch for the numbers only" % e,
+                  file=sys.stderr)
+    from export_catalog import crew_numbers as bloowatch_numbers
+    return bloowatch_numbers()
+
+
 def plan(write, names, numbers=None, book=None):
     """Who each message goes to, built by `write(name, lang)`.
 
@@ -358,7 +385,6 @@ def plan(write, names, numbers=None, book=None):
     """
     book = book or _book()
     if numbers is None:
-        from export_catalog import crew_numbers
         numbers = crew_numbers()
     phone = {c["name"].strip().upper(): c["phone"] for c in numbers}
 
@@ -377,7 +403,8 @@ def plan(write, names, numbers=None, book=None):
             continue
         if up not in phone:
             # Never guess. A number invented to fill a gap reaches somebody.
-            skipped.append({"name": name, "why": "no number in Bloowatch"})
+            skipped.append({"name": name, "why": "no number in %s"
+                            % os.environ.get("ROTA_SOURCE", "bloowatch")})
             continue
         lang = speaks(name, book)
         text = write(name, lang)

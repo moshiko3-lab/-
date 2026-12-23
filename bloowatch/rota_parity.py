@@ -4,6 +4,7 @@
     python3 rota_parity.py                  # tomorrow
     python3 rota_parity.py --date 2026-12-23
     python3 rota_parity.py --sql            # print the manager-side query and stop
+    python3 rota_parity.py --numbers        # the crew's numbers, both sides
 
 The rota is the one message that reaches sixteen people at once, so its source
 is not changed on a hunch. This prints a hash of the day as rota.py sees it in
@@ -116,13 +117,54 @@ def day_hash(lessons):
     return hashlib.md5("\n".join(lines).encode()).hexdigest()
 
 
+def numbers_hash(numbers):
+    """The hash of a list of crew numbers. Prints nothing anybody could dial.
+
+    Name and number both go in, because the failure that matters is not a
+    missing row -- the counts would show that -- but a number attached to the
+    wrong name. Only digits are hashed: Bloowatch and the manager may space or
+    bracket the same number differently, and that difference reaches nobody.
+    """
+    lines = sorted("%s|%s" % (collapse(c["name"]).upper(),
+                              "".join(ch for ch in str(c["phone"]) if ch.isdigit()))
+                   for c in numbers)
+    return hashlib.md5("\n".join(lines).encode()).hexdigest()
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--date", help="YYYY-MM-DD, default tomorrow in Panama")
     ap.add_argument("--sql", action="store_true",
                     help="print the manager-side query for this date and stop")
+    ap.add_argument("--numbers", action="store_true",
+                    help="compare the crew's WhatsApp numbers on both sides "
+                         "instead of the day's lessons. Reads both itself, so "
+                         "there is no query to run afterwards, and prints a "
+                         "count and a hash -- never a number.")
     a = ap.parse_args()
+
+    if a.numbers:
+        os.environ.setdefault("SHOKOGI_NO_REPORT", "1")
+        import manager
+        from export_catalog import crew_numbers as bloowatch_numbers
+        out = {}
+        try:
+            mgr = manager.crew_numbers()
+            out["manager"] = {"numbers": len(mgr), "hash": numbers_hash(mgr)}
+        except manager.ManagerError as e:
+            out["manager"] = {"error": str(e)}
+        try:
+            bw = bloowatch_numbers()
+            out["bloowatch"] = {"numbers": len(bw), "hash": numbers_hash(bw)}
+        except Exception as e:                                 # noqa: BLE001
+            out["bloowatch"] = {"error": "%s: %s" % (type(e).__name__, e)}
+        out["equal"] = (out["manager"].get("hash") is not None
+                        and out["manager"].get("hash") == out["bloowatch"].get("hash"))
+        print(json.dumps(out))
+        # A side that could not be read is not a disagreement, but it is not a
+        # pass either: the routine must see something other than 0.
+        return 0 if out["equal"] else 1
 
     date = a.date or (dt.datetime.now(PANAMA).date()
                       + dt.timedelta(days=1)).strftime("%Y-%m-%d")
