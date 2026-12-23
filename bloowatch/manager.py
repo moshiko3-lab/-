@@ -32,6 +32,7 @@ and rota_parity.py hashes every field of every lesson on both sides.
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -66,8 +67,13 @@ def _post(url, body, headers):
         raise ManagerError("manager unreachable (%s)" % type(e).__name__) from None
 
 
-def token(base=None):
-    """An access token for the app account, or None when none is configured."""
+def session(base=None):
+    """A signed-in session for the app account, or None when none is set up.
+
+    The shape is the one the app itself keeps in localStorage under 'sb.session'
+    (see its supa.js), so it can be handed straight to a browser instead of
+    typing the password into the page's own form.
+    """
     user = os.environ.get("MANAGER_USER") or os.environ.get("MANAGER_EMAIL")
     pw = os.environ.get("MANAGER_PASSWORD") or os.environ.get("MANAGER_PASS")
     if not (user and pw):
@@ -78,7 +84,17 @@ def token(base=None):
               {"email": email, "password": pw}, {"apikey": PUBLISHABLE})
     if not isinstance(d, dict) or not d.get("access_token"):
         raise ManagerError("the manager signed in but returned no token")
-    return d["access_token"]
+    return {"access_token": d["access_token"],
+            "refresh_token": d.get("refresh_token"),
+            "expires_at": int(time.time() * 1000)
+                          + int(d.get("expires_in") or 3600) * 1000,
+            "email": (d.get("user") or {}).get("email") or email}
+
+
+def token(base=None):
+    """Just the access token, for callers that only read."""
+    s = session(base)
+    return s["access_token"] if s else None
 
 
 def lessons_for(date, base=None):
@@ -92,6 +108,16 @@ def lessons_for(date, base=None):
     if not isinstance(rows, list):
         raise ManagerError("manager returned %s, not a list of lessons"
                            % type(rows).__name__)
+    # An unauthenticated read does not fail: row-level security simply filters
+    # everything away and PostgREST answers with an empty list. A day with no
+    # lessons looks exactly the same -- and rota.py reads that as "nothing on
+    # tomorrow" and sends the staff group nothing at all. So an empty day is
+    # only believed when the account was actually signed in.
+    if not rows and not t:
+        raise ManagerError(
+            "the manager returned no lessons for %s and nobody was signed in: "
+            "set MANAGER_USER and MANAGER_PASSWORD. An empty answer from an "
+            "unauthenticated read is not an empty day." % date)
     for r in rows:
         r.setdefault("names", [])
         r.setdefault("staff", [])

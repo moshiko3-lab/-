@@ -49,12 +49,48 @@ def tomorrow():
 
 
 def _sign_in(page, log):
-    """The Bloowatch account, then the app account if one is configured."""
-    page.goto(URL, wait_until="networkidle", timeout=60_000)
-    page.wait_for_timeout(2000)
-    # the Bloowatch form sits inside a <details>; its boxes have a size even
-    # while hidden, so it is opened outright rather than by clicking <summary>,
-    # which races the page's own rendering
+    """Get the app open and reading the manager's database.
+
+    The session is handed to the browser rather than typed into the page. The
+    app keeps its database session in localStorage under 'sb.session' (its
+    supa.js), and manager.session() already produces exactly that, so the page
+    can be loaded already connected. Typing into the banner's form worked only
+    sometimes -- it raced the page's own rendering, and when it failed it failed
+    as a bare timeout that said nothing about why.
+
+    The Bloowatch sign-in is still offered, because the app falls back to it and
+    because an environment without the app account must keep working. It is the
+    second choice now, not the first.
+    """
+    sess = None
+    try:
+        import manager
+        sess = manager.session()
+    except Exception as e:                                     # noqa: BLE001
+        log("could not sign in to the manager (%s)" % e)
+
+    page.goto(URL, wait_until="domcontentloaded", timeout=60_000)
+    if sess:
+        page.evaluate("(s) => localStorage.setItem('sb.session', JSON.stringify(s))", sess)
+        page.reload(wait_until="networkidle", timeout=60_000)
+        page.wait_for_timeout(6000)
+        state = page.evaluate(
+            "() => { const e = document.getElementById('dbBar');"
+            " return !e ? 'no banner' : (e.hidden ? 'hidden' : 'showing'); }")
+        if state in ("no banner", "hidden"):
+            log("connected to the manager's database (session handed to the page)")
+            if "Sign in to continue" not in page.inner_text("body"):
+                return
+            log("the app still wants a sign-in; adding the Bloowatch one")
+        else:
+            log("the database session was not accepted; the banner is still showing")
+    else:
+        log("MANAGER_USER/MANAGER_PASSWORD are not set: the page reads from "
+            "Bloowatch, which it cannot do once Bloowatch is closed")
+        page.wait_for_timeout(2000)
+
+    # the Bloowatch form, inside a <details> that is opened outright rather than
+    # clicked: clicking its <summary> races the page's own rendering
     page.wait_for_selector("#lgSchool", state="attached", timeout=30_000)
     page.evaluate("""() => {
         for (const d of document.querySelectorAll('details'))
@@ -68,50 +104,6 @@ def _sign_in(page, log):
     page.wait_for_timeout(14_000)
     if "Sign in to continue" in page.inner_text("body"):
         raise RuntimeError("the manager refused the Bloowatch sign-in")
-
-    # named to mirror BLOOWATCH_EMAIL / BLOOWATCH_PASSWORD, which sit beside
-    # them on the same environment: Moshe asked for this to work exactly the
-    # way the Bloowatch sign-in already does. The older pair still works.
-    user = os.environ.get("MANAGER_EMAIL") or os.environ.get("MANAGER_USER")
-    pw = os.environ.get("MANAGER_PASSWORD") or os.environ.get("MANAGER_PASS")
-    if user and pw:
-        # The database sign-in is the little form in the yellow banner, not the
-        # login page: <form id="dbBarF"> with inputs named u and p. Filling
-        # #appUser/#appPass instead timed out, because those belong to the
-        # login screen and are gone once a Bloowatch sign-in has happened.
-        try:
-            # The banner is absent when the page is already connected, and that
-            # looks exactly like a timeout if you only wait for the form. So ask
-            # what the banner is doing before waiting on anything.
-            state = page.evaluate(
-                "() => { const e = document.getElementById('dbBar');"
-                " return !e ? 'no banner' : (e.hidden ? 'hidden' : 'showing'); }")
-            if state != "showing":
-                log("the database banner is %s, so the page is already "
-                    "connected or does not offer the form" % state)
-            else:
-                page.wait_for_selector("#dbBarF", state="visible", timeout=30_000)
-                page.fill('#dbBarF input[name="u"]', user)
-                page.fill('#dbBarF input[name="p"]', pw)
-                page.click("#dbBarF button")
-                # the form disables its button while it works; give it room
-                page.wait_for_timeout(12_000)
-                err = (page.locator("#dbBarErr").inner_text() or "").strip()
-                hidden = page.evaluate(
-                    "() => { const e = document.getElementById('dbBar');"
-                    " return !e || e.hidden; }")
-                if hidden:
-                    log("connected to the manager's database")
-                else:
-                    log("the database refused the connection: %s"
-                        % (err or "no reason given"))
-        except Exception as e:                                 # noqa: BLE001
-            log("could not reach the database sign-in (%s: %s); the page "
-                "will read from Bloowatch"
-                % (type(e).__name__, str(e).splitlines()[0][:120]))
-    else:
-        log("MANAGER_EMAIL/MANAGER_PASSWORD are not set: the page reads from "
-            "Bloowatch, which it cannot do once Bloowatch is closed")
 
 
 def _open_grid(page, log):
