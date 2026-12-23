@@ -54,6 +54,14 @@ def student_names(attendants):
     26" through "P14"), so identical names collapse to one. Twelve repeats of
     the same words is not twelve pieces of information, and a message that
     long stops being read.
+
+    Sorted, and that is a deliberate loss. Bloowatch has an order of its own --
+    the order the people sit on the order -- and the manager cannot reproduce
+    it: that order lives in Bloowatch's attendants array and is not among the
+    fields the sync stores. So the only order the two sources can both be held
+    to is the one neither of them chose. Alphabetical, on the four names a
+    message ever prints, costs nothing a reader would miss, and it is what
+    makes the same day read identically whichever source built it.
     """
     out = []
     for a in attendants or []:
@@ -62,7 +70,7 @@ def student_names(attendants):
         nm = re.sub(r"^P\d+\s+", "", nm).strip().title()
         if nm and nm not in out:
             out.append(nm)
-    return out
+    return sorted(out)
 
 
 def _is_placeholder(name):
@@ -129,6 +137,8 @@ def lessons_for(session, base, date, sid=SCHOOL):
     # out in the same order every day, and the same order whichever source the
     # rota was built from. Without it the order follows whatever the planner
     # happened to return, which differs between Bloowatch and the manager.
+    # manager.lessons_for() ends on this same key for that reason; the two must
+    # be changed together or the sources drift apart again.
     out.sort(key=lambda r: (r["time"], r["title"], r["id"] or 0))
     return out
 

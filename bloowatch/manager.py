@@ -136,8 +136,21 @@ def lessons_for(date, base=None):
             "set MANAGER_USER and MANAGER_PASSWORD. An empty answer from an "
             "unauthenticated read is not an empty day." % date)
     for r in rows:
-        r.setdefault("names", [])
+        # Sorted for the reason rota.student_names() is sorted: Bloowatch's own
+        # order of the people on an order is not among the fields the sync
+        # stores, so alphabetical is the only order both sources can be held to.
+        # Crew is NOT sorted -- the board assigns that order and the rota prints
+        # it, and both sides already agree on it.
+        r["names"] = sorted(r.get("names") or [])
         r.setdefault("staff", [])
+    # The same order rota.py's own lessons_for() ends on, by the same key, so
+    # that two lessons starting at the same hour come out in the same order
+    # whichever source the day was read from. Bloowatch sorted; this did not,
+    # and on 24/12/2026 two 11:00 lessons swapped places between the two --
+    # same lessons, same crew, same students, different line first. The hash
+    # in rota_parity.py cannot catch that, because it sorts by id before
+    # hashing. If this key ever changes, change it in both places.
+    rows.sort(key=lambda r: (r["time"], r["title"], r["id"] or 0))
     return rows
 
 
