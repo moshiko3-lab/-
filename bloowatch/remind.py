@@ -186,12 +186,19 @@ def main():
                          "lesson falls inside exactly one of them.")
     ap.add_argument("--dry-run", action="store_true",
                     help="build and print the plan; send nothing")
+    ap.add_argument("--source", choices=("bloowatch", "manager"),
+                    default=os.environ.get("ROTA_SOURCE", "bloowatch"),
+                    help="where today's board is read from; see rota.py")
     a = ap.parse_args()
 
     today = dt.datetime.now(PANAMA).date().isoformat()
     try:
-        session, base = rota.login()
-        lessons = rota.lessons_for(session, base, today)
+        if a.source == "manager":
+            import manager
+            lessons = manager.lessons_for(today)
+        else:
+            session, base = rota.login()
+            lessons = rota.lessons_for(session, base, today)
     except Exception as exc:                                   # noqa: BLE001
         # A board that cannot be read is not an empty board. Saying "nothing
         # due" here would be the same lie the split commands told.
