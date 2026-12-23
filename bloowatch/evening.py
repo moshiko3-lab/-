@@ -467,7 +467,15 @@ def board_png(date, crew_out, out):
     not start on one evening must not take the whole 19:00 send down with it.
     Which one was used is returned, because that belongs in the report.
     """
-    ok, _, tail = _run("shot.py", "--date", date, "--out", out,
+    # Which planner is photographed follows the same switch as the rota text.
+    # On the manager the fallback is NOT a photograph of Bloowatch: the point of
+    # moving is that the evening survives Bloowatch being closed, and a drawing
+    # built from the manager survives that where a photograph of Bloowatch does
+    # not. shot_manager.py writes the crew file too, read off the manager's own
+    # board, so nothing about the message changes.
+    manager = os.environ.get("ROTA_SOURCE", "bloowatch") == "manager"
+    shooter = "shot_manager.py" if manager else "shot.py"
+    ok, _, tail = _run(shooter, "--date", date, "--out", out,
                        "--crew-out", crew_out)
     if ok and os.path.exists(out) and os.path.getsize(out) > 0:
         return "photograph", tail
@@ -594,9 +602,11 @@ def personal(args):
     # shot.py writes board.png beside itself, inside the repository, and that
     # photograph carries client names, instructor names and the day's whole
     # board. It landed in the working tree the first evening this ran.
-    ok, _, tail = _run("shot.py", "--date", date, "--crew-out", crew,
-                       "--out", os.path.join(tempfile.gettempdir(),
-                                             "personal-board.png"))
+    ok, _, tail = _run(
+        "shot_manager.py" if os.environ.get("ROTA_SOURCE", "bloowatch") == "manager"
+        else "shot.py",
+        "--date", date, "--crew-out", crew,
+        "--out", os.path.join(tempfile.gettempdir(), "personal-board.png"))
     if not ok:
         # Holiday greetings need the planner's own "away" marks. Losing them
         # costs a few greetings; stopping here costs everybody their rota.

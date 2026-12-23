@@ -26,6 +26,7 @@ from data Bloowatch is still serving it.
 """
 import argparse
 import datetime as dt
+import json
 import os
 import sys
 
@@ -74,15 +75,28 @@ def _sign_in(page, log):
     user = os.environ.get("MANAGER_EMAIL") or os.environ.get("MANAGER_USER")
     pw = os.environ.get("MANAGER_PASSWORD") or os.environ.get("MANAGER_PASS")
     if user and pw:
+        # The database sign-in is the little form in the yellow banner, not the
+        # login page: <form id="dbBarF"> with inputs named u and p. Filling
+        # #appUser/#appPass instead timed out, because those belong to the
+        # login screen and are gone once a Bloowatch sign-in has happened.
         try:
-            page.fill("#appUser", user)
-            page.fill("#appPass", pw)
-            page.get_by_role("button", name="Connect").first.click()
-            page.wait_for_timeout(8000)
-            log("connected to the manager's database")
+            page.wait_for_selector("#dbBarF", state="visible", timeout=15_000)
+            page.fill('#dbBarF input[name="u"]', user)
+            page.fill('#dbBarF input[name="p"]', pw)
+            page.click("#dbBarF button")
+            page.wait_for_timeout(9000)
+            err = (page.locator("#dbBarErr").inner_text() or "").strip()
+            hidden = page.evaluate(
+                "() => { const e = document.getElementById('dbBar');"
+                " return !e || e.hidden; }")
+            if hidden:
+                log("connected to the manager's database")
+            else:
+                log("the database refused the connection: %s"
+                    % (err or "no reason given"))
         except Exception as e:                                 # noqa: BLE001
-            log("could not connect to the database (%s); the page will read "
-                "from Bloowatch" % type(e).__name__)
+            log("could not reach the database sign-in (%s); the page will "
+                "read from Bloowatch" % type(e).__name__)
     else:
         log("MANAGER_EMAIL/MANAGER_PASSWORD are not set: the page reads from "
             "Bloowatch, which it cannot do once Bloowatch is closed")
@@ -288,6 +302,64 @@ def _day_box(page, date):
         }""", _header(date))
 
 
+def _crew(page, box):
+    """The crew down the side of that day, in the board's own order.
+
+    shot.py reads this off Bloowatch's board rather than working it out, and
+    the same reasoning applies here: the order has two places where it cannot
+    be derived from the data (a heading and its people share a position, and so
+    do two managers), and the board already knows. Reading it off the page is
+    not a shortcut, it is the only source that is right by construction.
+
+    Shape matches shot.py --crew-out exactly: [{"name": ..., "off": ...}], the
+    group headings included, because rota.py and board.py both expect them.
+    """
+    return page.evaluate(
+        """(box) => {
+          const rows = [];
+          const top = box.y, bottom = box.y + box.height, left = box.x;
+          for (const e of document.querySelectorAll('div,span,td,th')) {
+            if (e.children.length) continue;
+            const t = (e.innerText || '').trim();
+            if (!t || t.length > 40) continue;
+            const r = e.getBoundingClientRect();
+            const y = r.y + window.scrollY, x = r.x + window.scrollX;
+            if (y < top || y > bottom) continue;
+            if (x - left > 30) continue;                 // the label column only
+            if (r.height < 10 || r.height > 60) continue;
+            if (/^(unassigned|\\d{1,2}:\\d{2}|\\d{1,2})$/i.test(t)) continue;
+            rows.push({name: t, y: Math.round(y)});
+          }
+          rows.sort((a, b) => a.y - b.y);
+          // a row is off when its own strip says so
+          const offAt = [];
+          for (const e of document.querySelectorAll('div,span,td')) {
+            if (!/^time off$/i.test((e.innerText || '').trim())) continue;
+            const r = e.getBoundingClientRect();
+            const y = r.y + window.scrollY;
+            if (y >= top && y <= bottom) offAt.push(y + r.height / 2);
+          }
+          const out = [];
+          for (const r of rows) {
+            if (out.length && out[out.length - 1].name === r.name) continue;
+            out.push({name: r.name, y: r.y, off: false});
+          }
+          // Each Time Off strip marks ONE row: the nearest. A tolerance instead
+          // of a nearest-match gave six off on 24/12 where the board shows
+          // three, because a row inherited its neighbour's strip -- Shaked was
+          // marked off from Yuval's, and Victor from Dylan's.
+          for (const o of offAt) {
+            let best = -1, dist = Infinity;
+            out.forEach((r, i) => {
+              const d = Math.abs(r.y - o);
+              if (d < dist) { dist = d; best = i; }
+            });
+            if (best >= 0 && dist <= 40) out[best].off = true;
+          }
+          return out.map((r) => ({name: r.name, off: r.off}));
+        }""", box)
+
+
 def _join(whole, box, out):
     """One rectangle out of the page: the day's band.
 
@@ -311,6 +383,10 @@ def main():
     ap.add_argument("--date", help="YYYY-MM-DD, default tomorrow in Panama")
     ap.add_argument("--out", default="board-manager.png")
     ap.add_argument("--full", default="", help="also save the whole page here")
+    ap.add_argument("--crew-out", dest="crew_out", default="",
+                    help="write the crew of that day as JSON, the same shape "
+                         "shot.py --crew-out writes: one visit to the board "
+                         "gives both the picture and the names")
     ap.add_argument("--narrow", action="store_true",
                     help="try to frame one day by narrowing the window. It cuts "
                          "the crew names off, because the labels scroll with the "
@@ -355,6 +431,12 @@ def main():
             if not single and not box:
                 raise RuntimeError("no day headers at all on the grid for %s"
                                    % date)
+            if a.crew_out and box:
+                rows = _crew(page, box["day"])
+                with open(a.crew_out, "w", encoding="utf-8") as f:
+                    json.dump(rows, f, ensure_ascii=False)
+                log("crew: %d rows, %d off"
+                    % (len(rows), sum(1 for r in rows if r["off"])))
             if single:
                 # the day already fills the page: nothing to cut or join
                 page.screenshot(path=a.out, full_page=True)
