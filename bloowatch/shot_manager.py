@@ -19,8 +19,8 @@ left, plus that day's own block. Everything else is cropped away, the way shot.p
 clips Bloowatch's planner to its box.
 
 **Credentials come from the environment and are never printed.** Signing in with
-a Bloowatch account leaves the app reading Bloowatch; MANAGER_USER and
-MANAGER_PASS connect it to the manager's own database, which is what it needs
+a Bloowatch account leaves the app reading Bloowatch; MANAGER_EMAIL and
+MANAGER_PASSWORD connect it to the manager's own database, which is what it needs
 once Bloowatch is gone. Without them the picture is still drawn by the manager,
 from data Bloowatch is still serving it.
 """
@@ -59,7 +59,11 @@ def _sign_in(page, log):
     if "Sign in to continue" in page.inner_text("body"):
         raise RuntimeError("the manager refused the Bloowatch sign-in")
 
-    user, pw = os.environ.get("MANAGER_USER"), os.environ.get("MANAGER_PASS")
+    # named to mirror BLOOWATCH_EMAIL / BLOOWATCH_PASSWORD, which sit beside
+    # them on the same environment: Moshe asked for this to work exactly the
+    # way the Bloowatch sign-in already does. The older pair still works.
+    user = os.environ.get("MANAGER_EMAIL") or os.environ.get("MANAGER_USER")
+    pw = os.environ.get("MANAGER_PASSWORD") or os.environ.get("MANAGER_PASS")
     if user and pw:
         try:
             page.fill("#appUser", user)
@@ -71,7 +75,7 @@ def _sign_in(page, log):
             log("could not connect to the database (%s); the page will read "
                 "from Bloowatch" % type(e).__name__)
     else:
-        log("MANAGER_USER/MANAGER_PASS are not set: the page reads from "
+        log("MANAGER_EMAIL/MANAGER_PASSWORD are not set: the page reads from "
             "Bloowatch, which it cannot do once Bloowatch is closed")
 
 
