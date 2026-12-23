@@ -31,7 +31,16 @@ import sys
 
 URL = os.environ.get("MANAGER_APP", "https://shokogi-manager.vercel.app")
 PANAMA = dt.timezone(dt.timedelta(hours=-5))
-VIEW = "Staff - 7d vertical"
+# Bloowatch's own planner, the one shot.py photographs, is set to "Staff - 7D
+# horizontal": the days stack one under another, each a full-width panel with
+# the crew down its side. That is why a day there is a single object to clip.
+# The manager offers a view of the same name. "vertical" was tried first on the
+# guess that it meant the crew ran down the side; it means the days do, side by
+# side as columns, which is what made one day so hard to cut out.
+VIEW = os.environ.get("MANAGER_VIEW", "Staff - 7d horizontal")
+# the viewport the page is rendered at; the screenshot comes back at twice
+# this because of device_scale_factor, and the boxes are in CSS pixels
+_PAGE_CSS_WIDTH = 2000
 
 
 def tomorrow():
@@ -228,96 +237,72 @@ def _header(date):
 
 
 def _day_box(page, date):
-    """Where that one day sits in the week, plus the labels down the left."""
-    d = dt.date.fromisoformat(date)
-    want = "%s %d %s" % (d.strftime("%a").upper(), d.day, d.strftime("%b").upper())
+    """The day's own band, from its header down to the next day's.
+
+    In the horizontal view the days stack one under another, each a full-width
+    band holding its own crew column, hour ruler and bookings -- the same shape
+    Bloowatch gives, which is why shot.py can clip a day there in one piece.
+    So there is nothing to join here: one rectangle is the day.
+    """
     return page.evaluate(
         """(want) => {
           const norm = (s) => (s || '').toUpperCase().replace(/\\s+/g, ' ').trim();
-          // The day header is not a leaf: its box also holds the "..." day menu.
-          // So take every element whose text starts with the header and keep the
-          // smallest, which is the header itself rather than the whole grid.
-          // There is no per-day container to find: every staff row is one row
-          // across the whole week, so the days exist only as geometry. Two
-          // attempts at a DOM container both returned the same three-day box,
-          // which is what proved it. So the column is measured instead: the day
-          // headers are centred over their columns, and the gap between two
-          // neighbouring centres is exactly one column wide.
           const DAY = /^(MON|TUE|WED|THU|FRI|SAT|SUN) \\d{1,2} [A-Z]{3}/;
           const heads = new Map();
           for (const e of document.querySelectorAll('div,span,th,td,a,button,h1,h2,h3,h4,p')) {
-            const t = norm(e.innerText);
-            const m = t.match(DAY);
-            // the header cell carries the day and little else: its own "..."
-            // menu, sometimes the hour ruler. A whole row of bookings does not.
+            const t = norm(e.innerText), m = t.match(DAY);
             if (!m || t.length > m[0].length + 80) continue;
             const r = e.getBoundingClientRect();
             if (!r.width || !r.height) continue;
             const prev = heads.get(m[0]);
             if (!prev || r.width * r.height < prev.width * prev.height) heads.set(m[0], r);
           }
-          const cols = [...heads.entries()].sort((a, b) => a[1].x - b[1].x);
-          const i = cols.findIndex(([k]) => k === want);
-          // a miss here is worth seeing rather than guessing at, so the days
-          // the grid does show come back with the failure
-          if (i < 0) return {found: cols.map(([k, r]) => k + ' @' + Math.round(r.x))};
-          const mid = (r) => r.x + r.width / 2;
-          const centre = mid(cols[i][1]);
-          // one column = the distance between neighbouring header centres
-          const span = cols.length > 1
-            ? Math.abs(mid(cols[i + 1] ? cols[i + 1][1] : cols[i - 1][1]) - centre)
-            : cols[i][1].width * 2;
-          const c = {x: centre - span / 2, y: cols[i][1].y,
-                     width: span, height: cols[i][1].height};
-          const leaf = (re) => [...document.querySelectorAll('div,span,td,th')]
-            .find((e) => re.test((e.innerText || '').trim()) && e.getBoundingClientRect().width > 0);
-          // left edge: the crew labels; bottom: the last row, not the empty page
-          const first = leaf(/^MANAGERS$/i), last = leaf(/^PHOTOGRAPHERS$/i);
-          const l = first ? first.getBoundingClientRect() : null;
-          const b = last ? last.getBoundingClientRect() : null;
-          // The labels are on the left and the day is somewhere to the right,
-          // so one rectangle holding both also holds every day in between. The
-          // two strips are returned separately and joined after the picture is
-          // taken -- which is also how the grid itself reads, labels then day.
-          const y = c.y - 10;
-          const bottom = b ? b.bottom + 10 : y + 900;
-          const top = Math.max(0, y + window.scrollY);
-          const height = Math.max(120, bottom - y);
-          return {
-            labels: l ? {x: Math.max(0, l.x + window.scrollX - 8), y: top,
-                         width: (l.x + l.width) - l.x + 16, height: height} : null,
-            day: {x: Math.max(0, c.x + window.scrollX), y: top,
-                  width: c.width, height: height}};
-        }""", want)
+          // stacked days: order them down the page, not across it
+          const rows = [...heads.entries()].sort((a, b) => a[1].y - b[1].y);
+          const i = rows.findIndex(([k]) => k === want);
+          if (i < 0) return {found: rows.map(([k]) => k)};
+          const top = rows[i][1].y + window.scrollY - 6;
+          // the band ends where the next day starts, or at the last row of this one
+          let bottom;
+          if (rows[i + 1]) {
+            bottom = rows[i + 1][1].y + window.scrollY - 1;
+          } else {
+            const last = [...document.querySelectorAll('div,span,td,th')]
+              .filter((e) => /^PHOTOGRAPHERS$/i.test((e.innerText || '').trim()))
+              .map((e) => e.getBoundingClientRect().bottom + window.scrollY)
+              .filter((b) => b > top);
+            bottom = last.length ? Math.min(...last) + 10 : top + 1000;
+          }
+          const el = document.scrollingElement;
+          // start at the crew labels, not at 0: the app's side rail is to their
+          // left and has no business in a picture of the day
+          const lab = [...document.querySelectorAll('div,span,td,th')]
+            .filter((e) => /^MANAGERS$/i.test((e.innerText || '').trim()))
+            .map((e) => e.getBoundingClientRect())
+            .filter((r) => r.width > 0 && r.y + window.scrollY >= top - 4);
+          const left = lab.length ? Math.max(0, lab[0].x + window.scrollX - 1) : 0;
+          return {day: {x: left, y: Math.max(0, top),
+                        width: Math.min(el.scrollWidth, window.innerWidth) - left,
+                        height: Math.max(120, bottom - top)},
+                  labels: null};
+        }""", _header(date))
 
 
 def _join(whole, box, out):
-    """The labels strip and the day's strip, side by side, as one picture."""
+    """One rectangle out of the page: the day's band.
+
+    It is called _join for what it used to do. In the side-by-side view the
+    labels and the day sat apart and had to be cut out and pasted together,
+    which left the seam Moshe rejected. In the horizontal view the band already
+    holds both, so there is one crop and nothing to paste.
+    """
     from PIL import Image
     im = Image.open(whole)
-    # the screenshot is taken at device_scale_factor 2, the boxes are CSS pixels
-    k = im.width / max(1, _css_width(im))
-    def cut(r):
-        return im.crop((int(r["x"] * k), int(r["y"] * k),
-                        int((r["x"] + r["width"]) * k),
-                        int((r["y"] + r["height"]) * k)))
-    day = cut(box["day"])
-    if not box.get("labels"):
-        day.save(out, optimize=True)
-        return
-    lab = cut(box["labels"])
-    joined = Image.new("RGB", (lab.width + day.width, max(lab.height, day.height)),
-                       (255, 255, 255))
-    joined.paste(lab, (0, 0))
-    joined.paste(day, (lab.width, 0))
-    joined.save(out, optimize=True)
-
-
-_PAGE_CSS_WIDTH = 2000
-
-
-def _css_width(im):
-    return _PAGE_CSS_WIDTH
+    r = box["day"]
+    k = im.width / max(1, _PAGE_CSS_WIDTH)
+    im.crop((int(r["x"] * k), int(r["y"] * k),
+             int((r["x"] + r["width"]) * k),
+             int((r["y"] + r["height"]) * k))).save(out, optimize=True)
 
 
 def main():
