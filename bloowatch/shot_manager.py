@@ -80,23 +80,35 @@ def _sign_in(page, log):
         # #appUser/#appPass instead timed out, because those belong to the
         # login screen and are gone once a Bloowatch sign-in has happened.
         try:
-            page.wait_for_selector("#dbBarF", state="visible", timeout=15_000)
-            page.fill('#dbBarF input[name="u"]', user)
-            page.fill('#dbBarF input[name="p"]', pw)
-            page.click("#dbBarF button")
-            page.wait_for_timeout(9000)
-            err = (page.locator("#dbBarErr").inner_text() or "").strip()
-            hidden = page.evaluate(
+            # The banner is absent when the page is already connected, and that
+            # looks exactly like a timeout if you only wait for the form. So ask
+            # what the banner is doing before waiting on anything.
+            state = page.evaluate(
                 "() => { const e = document.getElementById('dbBar');"
-                " return !e || e.hidden; }")
-            if hidden:
-                log("connected to the manager's database")
+                " return !e ? 'no banner' : (e.hidden ? 'hidden' : 'showing'); }")
+            if state != "showing":
+                log("the database banner is %s, so the page is already "
+                    "connected or does not offer the form" % state)
             else:
-                log("the database refused the connection: %s"
-                    % (err or "no reason given"))
+                page.wait_for_selector("#dbBarF", state="visible", timeout=30_000)
+                page.fill('#dbBarF input[name="u"]', user)
+                page.fill('#dbBarF input[name="p"]', pw)
+                page.click("#dbBarF button")
+                # the form disables its button while it works; give it room
+                page.wait_for_timeout(12_000)
+                err = (page.locator("#dbBarErr").inner_text() or "").strip()
+                hidden = page.evaluate(
+                    "() => { const e = document.getElementById('dbBar');"
+                    " return !e || e.hidden; }")
+                if hidden:
+                    log("connected to the manager's database")
+                else:
+                    log("the database refused the connection: %s"
+                        % (err or "no reason given"))
         except Exception as e:                                 # noqa: BLE001
-            log("could not reach the database sign-in (%s); the page will "
-                "read from Bloowatch" % type(e).__name__)
+            log("could not reach the database sign-in (%s: %s); the page "
+                "will read from Bloowatch"
+                % (type(e).__name__, str(e).splitlines()[0][:120]))
     else:
         log("MANAGER_EMAIL/MANAGER_PASSWORD are not set: the page reads from "
             "Bloowatch, which it cannot do once Bloowatch is closed")
