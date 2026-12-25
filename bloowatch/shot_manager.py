@@ -58,6 +58,9 @@ def _sign_in(page, log):
     sometimes -- it raced the page's own rendering, and when it failed it failed
     as a bare timeout that said nothing about why.
 
+    The app then asks for its OWN sign-in -- a username and a password, not an
+    e-mail -- and localStorage does not open that door. That is filled in next.
+
     The Bloowatch sign-in is still offered, because the app falls back to it and
     because an environment without the app account must keep working. It is the
     second choice now, not the first.
@@ -79,15 +82,40 @@ def _sign_in(page, log):
             " return !e ? 'no banner' : (e.hidden ? 'hidden' : 'showing'); }")
         if state in ("no banner", "hidden"):
             log("connected to the manager's database (session handed to the page)")
-            if "Sign in to continue" not in page.inner_text("body"):
-                return
-            log("the app still wants a sign-in; adding the Bloowatch one")
         else:
             log("the database session was not accepted; the banner is still showing")
     else:
         log("MANAGER_USER/MANAGER_PASSWORD are not set: the page reads from "
             "Bloowatch, which it cannot do once Bloowatch is closed")
         page.wait_for_timeout(2000)
+
+    # The app has TWO sign-ins and they are not the same door. 'sb.session'
+    # satisfies the database bar; the front door is the app's own form, the one
+    # with a username instead of an e-mail, and nothing in localStorage opens
+    # it. On 24/12/2026 the rota reached the staff group as a DRAWING because
+    # this step did not exist: the database session was accepted, the page went
+    # on asking to "Sign in to continue", and the code jumped straight to the
+    # Bloowatch form -- which sits inside a collapsed <details> and stays
+    # hidden, so the wait timed out and evening.py drew the board instead. The
+    # drawing is honest but it is not what the board looks like, and the staff
+    # group can tell. Try this door first, always.
+    if "Sign in to continue" not in page.inner_text("body"):
+        return
+    user = os.environ.get("MANAGER_USER", "")
+    password = os.environ.get("MANAGER_PASSWORD", "")
+    if user and password:
+        page.fill("#appUser", user)
+        page.fill("#appPass", password)
+        page.press("#appPass", "Enter")
+        page.wait_for_timeout(9000)
+        if "Sign in to continue" not in page.inner_text("body"):
+            log("signed in to the app with its own username and password")
+            return
+        log("the app refused MANAGER_USER/MANAGER_PASSWORD; "
+            "falling back to the Bloowatch sign-in")
+    else:
+        log("MANAGER_USER/MANAGER_PASSWORD are not set; "
+            "falling back to the Bloowatch sign-in")
 
     # the Bloowatch form, inside a <details> that is opened outright rather than
     # clicked: clicking its <summary> races the page's own rendering
