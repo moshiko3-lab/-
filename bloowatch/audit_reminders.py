@@ -204,8 +204,7 @@ def audit(date=None, now=None):
         return []
 
     book = rota._book()
-    from export_catalog import crew_numbers
-    numbers = crew_numbers()
+    numbers = rota.crew_numbers()
     phone = {c["name"].strip().upper(): c["phone"] for c in numbers}
     # Since midnight, not "the last day": the journal window reaches back
     # into yesterday evening, where the same instructor was told about the

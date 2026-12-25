@@ -190,8 +190,7 @@ def _personal(said, tom, book):
     if not lessons:
         return []
 
-    from export_catalog import crew_numbers
-    numbers = crew_numbers()
+    numbers = rota.crew_numbers()
     people = sorted(rota.by_person(lessons))
     sends, _ = rota.plan(lambda n, lang: "x", people,
                          numbers=numbers, book=book)

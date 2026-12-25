@@ -67,6 +67,23 @@ def _post(url, body, headers):
         raise ManagerError("manager unreachable (%s)" % type(e).__name__) from None
 
 
+def _get(url, headers):
+    req = urllib.request.Request(
+        url, headers={"Accept": "application/json", **headers})
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+            return json.loads(r.read() or b"null")
+    except urllib.error.HTTPError as e:
+        detail = ""
+        try:                       # the body carries the reason; never the key
+            detail = ": " + (e.read() or b"").decode("utf-8", "replace")[:200]
+        except Exception:
+            pass
+        raise ManagerError("manager HTTP %s%s" % (e.code, detail)) from None
+    except Exception as e:
+        raise ManagerError("manager unreachable (%s)" % type(e).__name__) from None
+
+
 def session(base=None):
     """A signed-in session for the app account, or None when none is set up.
 
@@ -119,9 +136,63 @@ def lessons_for(date, base=None):
             "set MANAGER_USER and MANAGER_PASSWORD. An empty answer from an "
             "unauthenticated read is not an empty day." % date)
     for r in rows:
-        r.setdefault("names", [])
+        # Sorted for the reason rota.student_names() is sorted: Bloowatch's own
+        # order of the people on an order is not among the fields the sync
+        # stores, so alphabetical is the only order both sources can be held to.
+        # Crew is NOT sorted -- the board assigns that order and the rota prints
+        # it, and both sides already agree on it.
+        r["names"] = sorted(r.get("names") or [])
         r.setdefault("staff", [])
+    # The same order rota.py's own lessons_for() ends on, by the same key, so
+    # that two lessons starting at the same hour come out in the same order
+    # whichever source the day was read from. Bloowatch sorted; this did not,
+    # and on 24/12/2026 two 11:00 lessons swapped places between the two --
+    # same lessons, same crew, same students, different line first. The hash
+    # in rota_parity.py cannot catch that, because it sorts by id before
+    # hashing. If this key ever changes, change it in both places.
+    rows.sort(key=lambda r: (r["time"], r["title"], r["id"] or 0))
     return rows
+
+
+def crew_numbers(base=None):
+    """The crew's own WhatsApp numbers, exactly as export_catalog's does.
+
+    Same shape -- [{"name": ..., "phone": ...}] -- and the same rule: only
+    people who are active and actually have a number. rota.plan() matches on
+    the full name, so the name is spelled here the way the board spells it,
+    first and last joined by one space.
+
+    The empty answer is the dangerous one, for the same reason as in
+    lessons_for(): row-level security does not refuse an unauthenticated read,
+    it filters everything away and PostgREST answers with an empty list. An
+    empty list of numbers would make plan() skip every single instructor with
+    "no number", and the night would pass with nobody told anything and no
+    error anywhere. So an empty answer is never believed, signed in or not:
+    this school always has crew with numbers, and zero means the read failed.
+    """
+    head = {"apikey": PUBLISHABLE}
+    t = token(base)
+    if t:
+        head["Authorization"] = "Bearer " + t
+    rows = _get((base or BASE).rstrip("/") + "/rest/v1/staff"
+                "?select=first_name,last_name,phone&active=eq.true", head)
+    if not isinstance(rows, list):
+        raise ManagerError("manager returned %s, not a list of staff"
+                           % type(rows).__name__)
+    out = []
+    for st in rows:
+        name = " ".join(x for x in (st.get("first_name"), st.get("last_name"))
+                        if x).strip()
+        phone = (st.get("phone") or "").strip()
+        if name and phone:
+            out.append({"name": name, "phone": phone})
+    if not out:
+        raise ManagerError(
+            "the manager returned no crew numbers%s. An empty answer is not an "
+            "empty staff list: nobody would be messaged and nothing would say "
+            "why." % ("" if t else " and nobody was signed in: set MANAGER_USER "
+                      "and MANAGER_PASSWORD"))
+    return out
 
 
 def main():

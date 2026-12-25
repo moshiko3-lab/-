@@ -54,6 +54,14 @@ def student_names(attendants):
     26" through "P14"), so identical names collapse to one. Twelve repeats of
     the same words is not twelve pieces of information, and a message that
     long stops being read.
+
+    Sorted, and that is a deliberate loss. Bloowatch has an order of its own --
+    the order the people sit on the order -- and the manager cannot reproduce
+    it: that order lives in Bloowatch's attendants array and is not among the
+    fields the sync stores. So the only order the two sources can both be held
+    to is the one neither of them chose. Alphabetical, on the four names a
+    message ever prints, costs nothing a reader would miss, and it is what
+    makes the same day read identically whichever source built it.
     """
     out = []
     for a in attendants or []:
@@ -62,7 +70,7 @@ def student_names(attendants):
         nm = re.sub(r"^P\d+\s+", "", nm).strip().title()
         if nm and nm not in out:
             out.append(nm)
-    return out
+    return sorted(out)
 
 
 def _is_placeholder(name):
@@ -129,6 +137,8 @@ def lessons_for(session, base, date, sid=SCHOOL):
     # out in the same order every day, and the same order whichever source the
     # rota was built from. Without it the order follows whatever the planner
     # happened to return, which differs between Bloowatch and the manager.
+    # manager.lessons_for() ends on this same key for that reason; the two must
+    # be changed together or the sources drift apart again.
     out.sort(key=lambda r: (r["time"], r["title"], r["id"] or 0))
     return out
 
@@ -344,6 +354,33 @@ def speaks(name, book=None):
     return "en" if (up in english or up.split()[0] in english) else "he"
 
 
+def crew_numbers(source=None):
+    """The crew's WhatsApp numbers, from whichever source the rota reads.
+
+    The switch lives here, not in the five routines that send messages, so the
+    numbers move with the schedule in one step instead of one script at a time.
+    ROTA_SOURCE picks the side, exactly as it does for the lessons.
+
+    While Bloowatch is still alive it stays as a fallback, and a loud one: a
+    silent fall back to Bloowatch would hide the very failure these weeks of
+    checking exist to catch, and the evening would look healthy while the
+    manager was unreadable. The warning goes to stderr, where every routine's
+    report picks it up. Once Bloowatch is closed, delete the fallback -- there
+    will be nothing to fall back to, and the error is then the right answer.
+    """
+    src = source or os.environ.get("ROTA_SOURCE", "bloowatch")
+    if src == "manager":
+        import manager
+        try:
+            return manager.crew_numbers()
+        except manager.ManagerError as e:
+            print("warning: the manager's crew numbers could not be read (%s) "
+                  "— falling back to Bloowatch for the numbers only" % e,
+                  file=sys.stderr)
+    from export_catalog import crew_numbers as bloowatch_numbers
+    return bloowatch_numbers()
+
+
 def plan(write, names, numbers=None, book=None):
     """Who each message goes to, built by `write(name, lang)`.
 
@@ -358,7 +395,6 @@ def plan(write, names, numbers=None, book=None):
     """
     book = book or _book()
     if numbers is None:
-        from export_catalog import crew_numbers
         numbers = crew_numbers()
     phone = {c["name"].strip().upper(): c["phone"] for c in numbers}
 
@@ -377,7 +413,8 @@ def plan(write, names, numbers=None, book=None):
             continue
         if up not in phone:
             # Never guess. A number invented to fill a gap reaches somebody.
-            skipped.append({"name": name, "why": "no number in Bloowatch"})
+            skipped.append({"name": name, "why": "no number in %s"
+                            % os.environ.get("ROTA_SOURCE", "bloowatch")})
             continue
         lang = speaks(name, book)
         text = write(name, lang)
