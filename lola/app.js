@@ -51,13 +51,15 @@ function slip() {
     ${tips.length ? `<div class="hint"><small>${t('usually')}</small>${tips.map((m) => `<button data-a="item" data-v="${esc(m.id)}">+ ${nm(m)} <span>${money(m.price)}</span></button>`).join('')}</div>` : ''}
     <div class="foot">${sums(o, x)}${n ? `${btn('send', `<span>${t('send')}</span><span>${n}</span>`, 'big go')}${pay('')}` : pay('go')}</div>`;
 }
+const BIG = matchMedia('(min-width:700px)'); BIG.addEventListener('change', () => render());
+const findBox = () => `<label class="find">${icon('search')}<span class="sr">${t('findItem')}</span><input id="q" type="search" placeholder="${t('findItem')}" value="${esc(q)}" autocomplete="off"></label>`;
 const tiles = () => { const o = cur(), n = {}, s = q.trim().toLowerCase(); if (o) live(o).forEach((l) => { n[l.pid] = (n[l.pid] || 0) + l.qty; });
   return Demo.cats.map(([k, es, en]) => { const a = S.menu.filter((p) => p.cat === k && (s ? `${p.es} ${p.en}`.toLowerCase().includes(s) : !cat || cat === k));
-    return a.length ? `<section><h3>${li() ? en : es}</h3><div class="tiles">${a.map((p) => `<button class="tile" data-a="item" data-v="${esc(p.id)}" ${p.on ? '' : 'disabled'}><b>${nm(p)}</b>${p.des ? `<small>${esc(li() ? p.den : p.des)}</small>` : ''}<i>${p.on ? money(p.price) : t('out')}</i>${n[p.id] ? `<em>${n[p.id]}</em>` : ''}</button>`).join('')}</div></section>` : ''; }).join('') || `<p class="muted">${t('nothing')}</p>`; };
+    return a.length ? `<section class="c-${k}"><h3>${li() ? en : es}</h3><div class="tiles">${a.map((p) => `<button class="tile" data-a="item" data-v="${esc(p.id)}" ${p.on ? '' : 'disabled'}><b>${nm(p)}</b>${p.des ? `<small>${esc(li() ? p.den : p.des)}</small>` : ''}<i>${p.on ? money(p.price) : t('out')}</i>${n[p.id] ? `<em>${n[p.id]}</em>` : ''}</button>`).join('')}</div></section>` : ''; }).join('') || `<p class="muted">${t('nothing')}</p>`; };
 const SCREEN = {
   sell() {
     const o = cur(), n = o ? sum(live(o), (l) => l.qty) : 0;
-    return `<div class="goods"><div class="tools"><label class="find">${icon('search')}<span class="sr">${t('findItem')}</span><input id="q" type="search" placeholder="${t('findItem')}" value="${esc(q)}" autocomplete="off"></label><div class="chips">${[['', T.everything[0], T.everything[1]], ...Demo.cats].map(([k, es, en]) => `<button class="chip" data-a="cat" data-v="${k}" aria-pressed="${cat === k}">${li() ? en : es}</button>`).join('')}</div></div><div id="tiles">${tiles()}</div></div>
+    return `<div class="goods"><div class="tools">${BIG.matches ? '' : findBox()}<div class="chips">${[['', T.everything[0], T.everything[1]], ...Demo.cats].map(([k, es, en]) => `<button class="chip c-${k}" data-a="cat" data-v="${k}" aria-pressed="${cat === k}">${li() ? en : es}</button>`).join('')}</div></div><div id="tiles">${tiles()}</div></div>
       <aside aria-label="${t('order')}">${slip()}</aside><div class="bar">${n ? btn('show', `<span>${t('view')} · ${n}</span><span>${money(sumOf(o).due)}</span>`, 'go big') : btn('show', `<span>${o?.table ? `${t('dine')} ${o.table}` : t('newo')}</span>${icon('go')}`, 'big')}</div>`;
   },
   tables() {
@@ -117,7 +119,7 @@ function render() {
   save(); document.documentElement.lang = S.lang;
   const wait = S.orders.filter((o) => o.type !== 'dine' && o.lines.length && o.status !== 'void' && o.stage !== 'done').length, ls = $('.lines')?.scrollTop || 0, gs = $('.goods')?.scrollTop || 0, cs = $('.chips')?.scrollLeft || 0, tab = TABS.includes(view) ? view : 'more';
   $('#app').innerHTML = `<nav aria-label="${esc(S.cfg.name)}">${TABS.map((v) => `<button data-a="go" data-v="${v}" ${tab === v ? 'aria-current="page"' : ''}>${icon(v)}<span>${t(v)}</span>${v === 'orders' && wait ? `<b>${wait}</b>` : ''}</button>`).join('')}</nav>
-    <header>${logo() || `<h1>${esc(S.cfg.name)}</h1>`}<button class="state ${S.shift ? 'ok' : ''}" data-a="go" data-v="register">${S.shift ? t('regOpen') : t('regClosed')}</button><button class="demo" data-a="about">${t('demoTag')}</button>${seg('lang', [['es', 'ES'], ['en', 'EN']], S.lang)}</header>
+    <header>${logo() || `<h1>${esc(S.cfg.name)}</h1>`}${view === 'sell' && BIG.matches ? findBox() : ''}<button class="state ${S.shift ? 'ok' : ''}" data-a="go" data-v="register">${S.shift ? t('regOpen') : t('regClosed')}</button><button class="demo" data-a="about">${t('demoTag')}</button>${seg('lang', [['es', 'ES'], ['en', 'EN']], S.lang)}</header>
     <main class="${view} ${show ? 'show' : ''}">${SCREEN[view]()}</main>`;
   if ($('.lines')) $('.lines').scrollTop = ls; if ($('.goods')) { $('.goods').scrollTop = gs; $('.chips').scrollLeft = cs; }
 }
