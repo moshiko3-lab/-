@@ -18,7 +18,7 @@ const where = (o) => (o.type === 'dine' ? (o.table ? `${t('dine')} ${o.table}` :
 const btn = (act, label, c = '', x = '') => `<button type="button" class="btn ${c}" data-a="${act}" ${x}>${label}</button>`;
 const make = (type, table = null) => { const o = { id: S.id++, no: S.no++, type, table, name: '', phone: '', addr: '', driver: '', fee: type === 'delivery' ? S.cfg.fee : 0, disc: null, pays: [], lines: [], status: 'open', stage: 'new', at: Date.now() }; S.orders.push(o); S.cur = o.id; return o; };
 const tidy = () => { S.orders = S.orders.filter((o) => o.status !== 'open' || o.lines.length || o.id === S.cur); };
-const logo = () => (S.logo ? `<img src="${esc(S.logo)}" alt="${esc(S.cfg.name)}">` : '');
+const logo = () => `<img src="${esc(S.logo || 'logo.png')}" alt="">`;
 
 function toast(msg, undo, label = t('undo')) {
   const e = $('#toast'); e.textContent = msg; e.className = 'on'; clearTimeout(timer);
@@ -106,7 +106,7 @@ const SCREEN = {
     const c = S.cfg, f = (k, l, v, x = '') => `<label>${t(l)}<input id="st-${k}" name="${k}" value="${esc(v)}" ${x}></label>`;
     return `<div class="head"><h2>${t('setup')}</h2></div><div class="cols"><form id="setF" class="list" style="gap:15px" novalidate>${f('name', 'biz', c.name, 'maxlength="40"')}${f('tables', 'nTables', c.tables, 'inputmode="numeric"')}${f('fee', 'feeDef', (c.fee / 100).toFixed(2), 'inputmode="decimal"')}${f('tip', 'tipSug', c.tip, 'inputmode="numeric"')}
       <label>${t('kitLang')}<select id="st-kitchen" name="kitchen"><option value="es" ${c.kitchen === 'es' ? 'selected' : ''}>Español</option><option value="en" ${c.kitchen === 'en' ? 'selected' : ''}>English</option></select></label><p class="err"></p><button class="btn go">${t('save')}</button></form>
-      <section><h3>${t('logo')}</h3>${S.logo ? `<img src="${esc(S.logo)}" alt="" style="max-width:220px;max-height:160px;object-fit:contain">` : ''}<label>${t('logoPick')}<input id="logoF" type="file" accept="image/*" style="padding:9px"></label>${S.logo ? btn('logoDel', t('logoDel'), 'thin') : ''}</section></div>`;
+      <section><h3>${t('logo')}</h3>${`<img src="${esc(S.logo || 'logo.png')}" alt="" style="max-width:220px;max-height:160px;object-fit:contain">`}<label>${t('logoPick')}<input id="logoF" type="file" accept="image/*" style="padding:9px"></label>${S.logo ? btn('logoDel', t('logoDel'), 'thin') : ''}</section></div>`;
   },
 };
 const bars = (a, top = Math.max(1, ...a.map((x) => x[1]))) => a.map(([l, v]) => `<div class="hb"><span>${l}</span><i style="width:${v / top * 100}%"></i><span>${money(v)}</span></div>`).join('') || `<p class="muted">${t('nothing')}</p>`;
@@ -119,7 +119,7 @@ function render() {
   save(); document.documentElement.lang = S.lang;
   const wait = S.orders.filter((o) => o.type !== 'dine' && o.lines.length && o.status !== 'void' && o.stage !== 'done').length, ls = $('.lines')?.scrollTop || 0, gs = $('.goods')?.scrollTop || 0, cs = $('.chips')?.scrollLeft || 0, tab = TABS.includes(view) ? view : 'more';
   $('#app').innerHTML = `<nav aria-label="${esc(S.cfg.name)}">${TABS.map((v) => `<button data-a="go" data-v="${v}" ${tab === v ? 'aria-current="page"' : ''}>${icon(v)}<span>${t(v)}</span>${v === 'orders' && wait ? `<b>${wait}</b>` : ''}</button>`).join('')}</nav>
-    <header>${logo() || `<h1>${esc(S.cfg.name)}</h1>`}${view === 'sell' && BIG.matches ? findBox() : ''}<button class="state ${S.shift ? 'ok' : ''}" data-a="go" data-v="register">${S.shift ? t('regOpen') : t('regClosed')}</button><button class="demo" data-a="about">${t('demoTag')}</button>${seg('lang', [['es', 'ES'], ['en', 'EN']], S.lang)}</header>
+    <header>${logo()}<h1>${esc(S.cfg.name)}</h1>${view === 'sell' && BIG.matches ? findBox() : ''}<button class="state ${S.shift ? 'ok' : ''}" data-a="go" data-v="register">${S.shift ? t('regOpen') : t('regClosed')}</button><button class="demo" data-a="about">${t('demoTag')}</button>${seg('lang', [['es', 'ES'], ['en', 'EN']], S.lang)}</header>
     <main class="${view} ${show ? 'show' : ''}">${SCREEN[view]()}</main>`;
   if ($('.lines')) $('.lines').scrollTop = ls; if ($('.goods')) { $('.goods').scrollTop = gs; $('.chips').scrollLeft = cs; }
 }
@@ -141,7 +141,7 @@ const kitchenPaper = (o, add, cancel, when) => { const L = S.cfg.kitchen, i = L 
   const items = (a) => a.map((l) => `<p class="l">${l.qty} x ${esc(l[L])}</p>${modText(l, L).map((m) => `<p class="m">${m.toUpperCase()}</p>`).join('')}${l.note ? `<p class="m">** ${esc(l.note)}</p>` : ''}`).join('');
   return `<h4>${T[o.type][i].toUpperCase()}${o.type === 'dine' ? ' ' + o.table : ''}</h4><p class="p"><span>#${o.no} ${esc(o.name)}</span><span>${clock(when)}</span></p><hr>${items(add)}${cancel.length ? `${add.length ? '<hr>' : ''}<p><b>*** ${T.void[i]} ***</b></p>${items(cancel)}` : ''}`; };
 const billPaper = (o) => { const x = sumOf(o), p = (a, b) => `<p class="p"><span>${a}</span><span>${b}</span></p>`;
-  return `<div class="c">${logo() || `<h4>${esc(S.cfg.name)}</h4>`}<p>${where(o)} · #${o.no}</p><p>${day(o.paidAt || Date.now())}, ${clock(o.paidAt || Date.now())}</p></div><hr>${live(o).map((l) => p(`${l.qty} x ${nm(l)}`, money(lineTotal(l))) + l.mods.filter((m) => m.price).map((m) => `<p class="m">+ ${nm(m)}</p>`).join('')).join('')}<hr>
+  return `<div class="c">${logo()}<h4>${esc(S.cfg.name)}</h4><p>${where(o)} · #${o.no}</p><p>${day(o.paidAt || Date.now())}, ${clock(o.paidAt || Date.now())}</p></div><hr>${live(o).map((l) => p(`${l.qty} x ${nm(l)}`, money(lineTotal(l))) + l.mods.filter((m) => m.price).map((m) => `<p class="m">+ ${nm(m)}</p>`).join('')).join('')}<hr>
     ${p(t('subtotal'), money(x.gross))}${x.discount ? p(`${t('discount')} ${o.disc.pct}%`, '-' + money(x.discount)) : ''}${x.fee ? p(t('fee'), money(x.fee)) : ''}${x.taxes.map((r) => p(`ITBMS ${r.rate}%`, money(r.tax))).join('')}<p class="p l"><span>${t('total').toUpperCase()}</span><span>${money(x.total)}</span></p>
     ${o.pays.length ? `<hr>${o.pays.map((y) => p(t(y.method), money(y.amount)) + (y.change ? p(t('change'), money(y.change)) : '')).join('')}${x.tips ? p(t('tip'), money(x.tips)) : ''}` : ''}<hr><p class="c">${t('notFiscal')}</p>`; };
 
