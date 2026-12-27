@@ -21,7 +21,7 @@ self.Demo = {
   parts: { lettuce: ['lechuga', 'lettuce'], tomato: ['tomate', 'tomato'], onion: ['cebolla', 'onion'], cheese: ['queso', 'cheese'], pickle: ['pepinillos', 'pickles'], bacon: ['tocino', 'bacon'], sauce: ['salsa', 'sauce'], egg: ['huevo', 'egg'] },
   fresh() {
     return { v: 1, lang: 'es', no: 1, id: 1, cur: null, menu: this.menu(), extras: this.extras(), orders: [], shift: null, shifts: [], logo: '',
-      cfg: { name: 'Lola Burger', tables: 12, feeTax: 7, fee: 250, tip: 10, kitchen: 'es' } };
+      cfg: { name: 'Lola Burgers', tables: 12, feeTax: 7, fee: 250, tip: 10, kitchen: 'es' } };
   },
   seed(now) {
     const s = this.fresh(), M = 60000, by = Object.fromEntries(s.menu.map((p) => [p.id, p])), ex = Object.fromEntries(s.extras.map((e) => [e.id, e]));

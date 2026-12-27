@@ -1,6 +1,6 @@
 {
 const { totals, live, lineTotal, pending, markSent, shiftSum, report, cents, money, parts, sum } = Core;
-const KEY = 'lola-demo-2', $ = (q, r = document) => r.querySelector(q), dlg = $('#dlg');
+const KEY = 'lola-demo-3', $ = (q, r = document) => r.querySelector(q), dlg = $('#dlg');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const load = () => { try { const s = JSON.parse(localStorage.getItem(KEY)); if (s?.v === 1) return s; } catch { /* no storage here: the demo still runs */ } return Demo.seed(Date.now()); };
 let S = load(), show = false, cat = 'burger', range = 'shift', find = '', timer;
