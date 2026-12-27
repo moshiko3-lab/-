@@ -1,6 +1,6 @@
 {
 const { totals, live, lineTotal, pending, markSent, shiftSum, report, suggest, bills, cents, money, parts, sum } = Core;
-const KEY = 'lola-demo-4', $ = (q, r = document) => r.querySelector(q), dlg = $('#dlg');
+const KEY = ('photos' in document.documentElement.dataset ? 'lola-fotos-1' : 'lola-demo-4'), $ = (q, r = document) => r.querySelector(q), dlg = $('#dlg');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const load = () => { try { const s = JSON.parse(localStorage.getItem(KEY)); if (s?.v === 1) return s; } catch { /* no storage here: the demo still runs */ } return Demo.seed(Date.now()); };
 let S = load(), show = false, cat = '', q = '', range = 'shift', find = '', timer;
@@ -53,9 +53,12 @@ function slip() {
 }
 const BIG = matchMedia('(min-width:700px)'); BIG.addEventListener('change', () => render());
 const findBox = () => `<label class="find">${icon('search')}<span class="sr">${t('findItem')}</span><input id="q" type="search" placeholder="${t('findItem')}" value="${esc(q)}" autocomplete="off"></label>`;
+// fotos.html is the same demo with a picture on every sample product
+const PICS = 'photos' in document.documentElement.dataset ? new Set(Demo.menu().map((p) => p.id)) : new Set();
+const pic = (p) => (PICS.has(p.id) ? `<img src="img/${p.id}.jpg" alt="" width="640" height="640">` : '');
 const tiles = () => { const o = cur(), n = {}, s = q.trim().toLowerCase(); if (o) live(o).forEach((l) => { n[l.pid] = (n[l.pid] || 0) + l.qty; });
   return Demo.cats.map(([k, es, en]) => { const a = S.menu.filter((p) => p.cat === k && (s ? `${p.es} ${p.en}`.toLowerCase().includes(s) : !cat || cat === k));
-    return a.length ? `<section class="c-${k}"><h3>${li() ? en : es}</h3><div class="tiles">${a.map((p) => `<button class="tile" data-a="item" data-v="${esc(p.id)}" ${p.on ? '' : 'disabled'}><b>${nm(p)}</b>${p.des ? `<small>${esc(li() ? p.den : p.des)}</small>` : ''}<i>${p.on ? money(p.price) : t('out')}</i>${n[p.id] ? `<em>${n[p.id]}</em>` : ''}</button>`).join('')}</div></section>` : ''; }).join('') || `<p class="muted">${t('nothing')}</p>`; };
+    return a.length ? `<section class="c-${k}"><h3>${li() ? en : es}</h3><div class="tiles">${a.map((p) => `<button class="tile" data-a="item" data-v="${esc(p.id)}" ${p.on ? '' : 'disabled'}>${pic(p)}<b>${nm(p)}</b>${p.des ? `<small>${esc(li() ? p.den : p.des)}</small>` : ''}<i>${p.on ? money(p.price) : t('out')}</i>${n[p.id] ? `<em>${n[p.id]}</em>` : ''}</button>`).join('')}</div></section>` : ''; }).join('') || `<p class="muted">${t('nothing')}</p>`; };
 const SCREEN = {
   sell() {
     const o = cur(), n = o ? sum(live(o), (l) => l.qty) : 0;
@@ -99,7 +102,7 @@ const SCREEN = {
       <div class="two">${btn('move', t('cashIn'), '', 'data-v="1"')}${btn('move', t('cashOut'), '', 'data-v="-1"')}</div></section></div><div style="margin-top:28px">${btn('closeReg', t('closeReg'), 'big')}</div>${past}`;
   },
   menu() {
-    return `<div class="head"><h2>${t('menu')}</h2>${btn('editItem', t('newItem'), 'go', 'data-v=""')}</div><div class="cols">${Demo.cats.map(([k, es, en]) => `<section><h3>${li() ? en : es}</h3><div class="list">${S.menu.filter((p) => p.cat === k).map((p) => `<button class="it" data-a="editItem" data-v="${esc(p.id)}"><span>${nm(p)}<small>ITBMS ${p.tax}%${p.on ? '' : ` · ${t('out')}`}</small></span><b>${money(p.price)}</b></button>`).join('')}</div></section>`).join('')}
+    return `<div class="head"><h2>${t('menu')}</h2>${btn('editItem', t('newItem'), 'go', 'data-v=""')}</div><div class="cols">${Demo.cats.map(([k, es, en]) => `<section><h3>${li() ? en : es}</h3><div class="list">${S.menu.filter((p) => p.cat === k).map((p) => `<button class="it" data-a="editItem" data-v="${esc(p.id)}">${pic(p)}<span>${nm(p)}<small>ITBMS ${p.tax}%${p.on ? '' : ` · ${t('out')}`}</small></span><b>${money(p.price)}</b></button>`).join('')}</div></section>`).join('')}
       <section><h3>${t('extraList')}</h3><div class="list">${S.extras.map((p) => `<button class="it" data-a="editExtra" data-v="${esc(p.id)}"><span>${nm(p)}</span><b>${money(p.price)}</b></button>`).join('')}</div></section></div>`;
   },
   setup() {
@@ -217,7 +220,7 @@ const DO = {
   reset: () => form(t('reset'), `<p>${t('resetQ')}</p>`, t('reset'), () => { const lang = S.lang, lg = S.logo; S = Demo.seed(Date.now()); S.lang = lang; S.logo = lg; shut(); go('sell'); }, true),
   item: (v) => { const p = S.menu.find((x) => x.id === v), l = put(p); render(); if (l && p.cat === 'burger') toast(`${p[S.lang]} ${t('added')}`, () => { if (cur()?.lines.includes(l) && !l.sent) editLine(l); }, t('custom')); },
   drop: (v) => { const o = cur(), i = o.lines.findIndex((l) => l.id === +v), [l] = o.lines.splice(i, 1); shut(); render(); toast(t('removed'), () => { if (o.status === 'open') { o.lines.splice(i, 0, l); render(); } }); },
-  about: () => open(`<div class="dl"><h2>${t('demoTag')}</h2><p>${t('demo')}</p><div class="acts">${btn('reset', t('reset'))}${btn('shut', t('close'), 'go')}</div></div>`),
+  about: () => open(`<div class="dl"><h2>${t('demoTag')}</h2><p>${t('demo')}${PICS.size ? ` ${t('photoNote')}` : ''}</p><div class="acts">${btn('reset', t('reset'))}${btn('shut', t('close'), 'go')}</div></div>`),
   options: () => { const o = cur(), off = o.pays.length > 0, any = live(o).length > 0, b = (act, l, dis) => `<button class="it" data-a="${act}" ${dis ? 'disabled' : ''}><span>${l}</span>${icon('go')}</button>`;
     open(`<div class="dl"><div class="p"><h2>${t('options')}</h2><button class="ib" data-a="shut" aria-label="${t('close')}">${icon('x')}</button></div><div class="list">${o.type === 'dine' ? b('pick', t(o.table ? 'move' : 'pick')) : b('cust', t('customer'))}${b('disc', t('discount'), off || !any)}${b('bill', t('bill'), !any)}${b('newo', t('newo'))}${b('voidOrder', t('voidOrder'), off)}</div></div>`); },
   line: (v) => { const o = cur(), l = o.lines.find((x) => x.id === +v);

@@ -64,6 +64,9 @@ summary{min-height:44px;display:flex;align-items:center;font-weight:600;cursor:p
  .ln{padding:12px 0;font-size:17px}dialog{width:min(520px,calc(100vw - 40px))}.ext button{min-height:52px}.dl .chip,dialog .chip{min-height:48px}}
 @media(min-width:700px) and (max-width:1000px){#app{grid-template-columns:76px minmax(0,1fr)}nav{padding:8px 5px}main{padding:20px 18px 36px}main.sell{grid-template-columns:minmax(0,1fr) 316px}.goods{padding:0 16px 28px}aside{padding:14px}header{padding:0 16px 9px;gap:10px}header .find{width:190px}.tools .chip{min-height:46px}
  .c-burger .tiles,.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.board{gap:10px}.board section{padding:10px}.card .p:last-child{flex-wrap:wrap}.card .btn{flex:1 0 auto}.seg button{padding:0 9px}}
+/* fotos.html: tall glasses keep a square frame, burgers a wide one */
+.tile:has(img){overflow:hidden}.tile img{display:block;width:calc(100% + 32px);max-width:none;height:auto;margin:-15px -16px 8px;aspect-ratio:5/4;object-fit:cover}.c-burger .tile img{aspect-ratio:3/2}.c-drink .tile img,.c-beer .tile img{aspect-ratio:1}.tile:disabled img{filter:grayscale(1)}.tile:has(img) b{padding-right:0}
+.it>img:first-child{flex:none;width:48px;height:48px;border-radius:8px;object-fit:cover}.it img+span{flex:1}
 @media(prefers-reduced-motion:reduce){.tile{transition:none}.tile:active{transform:none}}
 @media(max-width:699px){#app{grid-template:67px minmax(0,1fr) calc(62px + env(safe-area-inset-bottom,0px))/minmax(0,1fr)}header{grid-row:1;padding:0 14px 9px;gap:10px}header img{height:52px}main{grid-row:2;padding:18px 16px 30px}
  nav{grid-row:3;flex-direction:row;border:0;border-top:1px solid var(--line);padding:4px 6px calc(4px + env(safe-area-inset-bottom,0px));gap:2px}nav button{flex:1;height:54px;gap:3px}nav [aria-current]{background:none;color:var(--bt)}

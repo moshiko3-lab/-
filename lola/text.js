@@ -1,6 +1,7 @@
 // Every word on the screen: [Spanish, English]
 self.T = {
   sell: ['Vender', 'Sell'], tables: ['Mesas', 'Tables'], orders: ['Pedidos', 'Orders'], register: ['Caja', 'Register'], reports: ['Reportes', 'Reports'], menu: ['Menú', 'Menu'], setup: ['Ajustes', 'Setup'],
+  photoNote: ['Las fotos son ilustrativas, no de los platos reales.', 'The photos are illustrations, not the real dishes.'],
   demo: ['Demo con datos de ejemplo. Nada se cobra ni se factura.', 'Demo with sample data. Nothing is charged or invoiced.'], reset: ['Reiniciar demo', 'Reset demo'], resetQ: ['Se borran tus cambios y vuelven los datos de ejemplo.', 'Your changes are erased and the sample data comes back.'],
   dine: ['Mesa', 'Table'], take: ['Para llevar', 'Takeaway'], delivery: ['Delivery', 'Delivery'], newo: ['Nueva orden', 'New order'], order: ['Orden', 'Order'],
   empty: ['Toca un producto para empezar.', 'Tap an item to start.'], view: ['Ver orden', 'View order'], back: ['Seguir agregando', 'Keep adding'],
