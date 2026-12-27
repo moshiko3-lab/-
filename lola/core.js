@@ -65,6 +65,18 @@
     return r;
   }
 
+  // What people usually order with this: read from the paid bills, never from a category already on the order.
+  function suggest(orders, o, menu, n = 2) {
+    const has = new Set(live(o).map((l) => l.pid)), cat = Object.fromEntries(menu.map((p) => [p.id, p.cat])), cats = new Set([...has].map((p) => cat[p])), hits = {};
+    for (const x of orders) if (x.status === 'paid') {
+      const ids = new Set(live(x).map((l) => l.pid));
+      if ([...ids].some((p) => has.has(p))) for (const p of ids) if (!has.has(p) && !cats.has(cat[p])) hits[p] = (hits[p] || 0) + 1;
+    }
+    return menu.filter((p) => p.on && hits[p.id] > 1).sort((a, b) => hits[b.id] - hits[a.id]).slice(0, n);
+  }
+  // The notes a customer is likely to hand over: the exact sum, then the next round ones.
+  const bills = (n) => [...new Set([n, ...[500, 1000, 2000, 5000, 10000].map((b) => Math.ceil(n / b) * b)])].sort((a, b) => a - b).slice(0, 4);
+
   // "6.5", "6,50" and "$6.50" are all 650. Anything else is null, never a guess.
   function cents(v) {
     const s = String(v).trim().replace(/^(\$|B\/\.)\s*/, '').replace(',', '.');
@@ -72,6 +84,6 @@
   }
   const money = (n) => (n < 0 ? '-' : '') + '$' + (Math.abs(n) / 100).toFixed(2);
 
-  const api = { sum, unit, live, lineTotal, totals, parts, pending, markSent, shiftSum, report, cents, money };
+  const api = { sum, unit, live, lineTotal, totals, parts, pending, markSent, shiftSum, report, suggest, bills, cents, money };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.Core = api;
 })(typeof self === 'undefined' ? this : self);

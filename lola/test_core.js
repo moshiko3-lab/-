@@ -28,4 +28,8 @@ a.equal(sh.expected, 5600); a.equal(sh.taken, 1500);
 const r = C.report([O([L(1000, 7)], { status: 'paid', paidAt: Date.now(), pays: [pay('cash', 1070)] }), O([L(5, 7)])], cfg);
 a.deepEqual([r.n, r.total, r.avg, r.method.cash], [1, 1070, 1070, 1070]);
 for (const [x, y] of [['6.5', 650], ['6,50', 650], ['$8.95', 895], ['0', 0], ['', null], ['-5', null], ['1.234', null], ['abc', null], ['19.99', 1999]]) a.equal(C.cents(x), y, x);
+a.deepEqual(C.bills(1253), [1253, 1500, 2000, 5000]); a.deepEqual(C.bills(2000), [2000, 5000, 10000]);
+const mn = [['p1', 'b'], ['p2', 'b'], ['p3', 's'], ['p4', 'd']].map(([id, cat]) => ({ id, cat, on: true })), sale = (...n) => O(n.map((k) => L(k, 7)), { status: 'paid' });
+const past = [sale(1, 3), sale(1, 3, 4), sale(1, 2, 3), sale(1, 4), sale(2, 4), sale(1, 2)];
+a.deepEqual(C.suggest(past, O([L(1, 7)]), mn).map((p) => p.id), ['p3', 'p4']); a.deepEqual(C.suggest(past, O([]), mn), []);
 console.log('core: all passed');
