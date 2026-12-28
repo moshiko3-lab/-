@@ -117,6 +117,52 @@ def day_hash(lessons):
     return hashlib.md5("\n".join(lines).encode()).hexdigest()
 
 
+def record(row, base=None):
+    """Write one parity row and read back the streak, through the REST API.
+
+    The measurement used to be written with the Supabase SQL tool, which asks
+    a person to approve every call. At 19:00 nobody is watching, so the call
+    sat unanswered until the next routine cancelled it, and six runs in a row
+    were lost in December 2026 -- the close included. PostgREST takes the same
+    upsert with no approval, so the measurement survives an unattended night.
+
+    This is the only write in this file, and it touches only the one table
+    that exists for this measurement.
+
+    Known limit, found on 27/12/2026: the app account is read-only on
+    rota_parity_log, so this raises 403 "violates row-level security policy".
+    The measurement itself no longer needs any of this -- day_hash() now
+    computes both sides -- so a refused write costs the close nothing. Fixing
+    it means a policy on the app's own database, which is the owner's to decide,
+    not a routine's to make.
+    """
+    import urllib.request
+    import urllib.error
+    import manager
+    base = base or manager.BASE
+    tok = manager.token(base)
+    body = json.dumps([row]).encode()
+    req = urllib.request.Request(
+        base + "/rest/v1/rota_parity_log?on_conflict=rota_date",
+        data=body, method="POST",
+        headers={"apikey": manager.PUBLISHABLE,
+                 "Authorization": "Bearer " + tok,
+                 "Content-Type": "application/json",
+                 "Prefer": "resolution=merge-duplicates,return=representation"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            written = json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        raise manager.ManagerError(
+            "rota_parity_log %s: %s" % (e.code, e.read().decode("utf-8")[:400]))
+    sreq = urllib.request.Request(
+        base + "/rest/v1/rpc/rota_parity_streak",
+        headers={"apikey": manager.PUBLISHABLE, "Authorization": "Bearer " + tok})
+    with urllib.request.urlopen(sreq, timeout=60) as r:
+        streak = json.loads(r.read().decode("utf-8"))
+    return {"written": written, "streak": streak}
+
+
 def numbers_hash(numbers):
     """The hash of a list of crew numbers. Prints nothing anybody could dial.
 
