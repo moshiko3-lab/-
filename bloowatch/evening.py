@@ -541,29 +541,61 @@ def rota(args):
         _r("19:00 rota", "RESULT rota=empty sent=nothing snapshot=no")
         return 1
 
+    # A caption longer than the limit is not an error anywhere: send.py prints
+    # a note to stderr, WhatsApp takes the first 1024 characters, and the send
+    # returns 200. So a busy day's rota reached the group cut off mid-line and
+    # nothing said so. Found on 27/12/2026 by reading the gateway's own
+    # journal: four of the last eleven messages to the staff group measured
+    # exactly 1024 -- 22/12, 26/12 and both of 27/12's sends -- against 960,
+    # 940, 857 and 661 on the quieter days. That evening's rota was 1462
+    # characters, so the whole afternoon from 16:00 on never arrived, on a day
+    # with 34 lessons. The forecast has split this way since 16/9/2026; the
+    # rota simply never did. Two messages is not a duplicate, and a rota that
+    # stops in the middle of a name is worse than either.
+    split = bool(kind) and len(text) > send.CAPTION_MAX
     fd, cap = tempfile.mkstemp(suffix="-cap.txt", text=True)
+    short = ""
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
-        cmd = ["send.py", "--to", "staff", "--text", cap]
-        if kind:
-            cmd += ["--file", png]
-        if args.dry_run:
-            cmd.append("--dry-run")
-        ok, _, tail = _run(*cmd, timeout=600)
-
-        # The board is the attachment; the rota is the message. Losing the
-        # picture is a worse evening, losing the rota is a broken one.
-        if not ok and kind:
-            print("warning: sending with the board failed (%s); sending the "
-                  "rota alone" % tail, file=sys.stderr)
+        if split:
+            fd2, short = tempfile.mkstemp(suffix="-short.txt", text=True)
+            with os.fdopen(fd2, "w", encoding="utf-8") as f:
+                f.write("*הלו״ז למחר* 👇")
+            cmd = ["send.py", "--to", "staff", "--text", short, "--file", png]
+            if args.dry_run:
+                cmd.append("--dry-run")
+            ok_pic, _, pic_tail = _run(*cmd, timeout=600)
+            if not ok_pic:
+                print("warning: the board would not send (%s); the rota "
+                      "follows on its own" % pic_tail, file=sys.stderr)
+                kind = "none"
             cmd = ["send.py", "--to", "staff", "--text", cap]
             if args.dry_run:
                 cmd.append("--dry-run")
             ok, _, tail = _run(*cmd, timeout=300)
-            kind = "none"
+        else:
+            cmd = ["send.py", "--to", "staff", "--text", cap]
+            if kind:
+                cmd += ["--file", png]
+            if args.dry_run:
+                cmd.append("--dry-run")
+            ok, _, tail = _run(*cmd, timeout=600)
+
+            # The board is the attachment; the rota is the message. Losing the
+            # picture is a worse evening, losing the rota is a broken one.
+            if not ok and kind:
+                print("warning: sending with the board failed (%s); sending "
+                      "the rota alone" % tail, file=sys.stderr)
+                cmd = ["send.py", "--to", "staff", "--text", cap]
+                if args.dry_run:
+                    cmd.append("--dry-run")
+                ok, _, tail = _run(*cmd, timeout=300)
+                kind = "none"
     finally:
         os.remove(cap)
+        if short:
+            os.remove(short)
 
     if not ok:
         print("error: the staff group was not written to: %s" % tail,
@@ -583,7 +615,10 @@ def rota(args):
                   "the 20:00 change check is blind tonight: %s" % tail,
                   file=sys.stderr)
 
-    _r("19:00 rota", "RESULT rota=sent board=%s snapshot=%s" % (kind or "none", snap))
+    # `shape` so a cut rota can never go unnoticed again: "split" means the
+    # text was too long for a caption and went as its own message.
+    _r("19:00 rota", "RESULT rota=sent board=%s shape=%s chars=%d snapshot=%s"
+       % (kind or "none", "split" if split else "one", len(text), snap))
     return 0 if snap in ("saved", "skipped (dry run)") else 1
 
 
